@@ -8,6 +8,7 @@ import '@vue-flow/controls/dist/style.css';
 import '@vue-flow/minimap/dist/style.css';
 
 import { standardFor } from '~~/server/lib/map-core';
+import type { DomainState } from '~~/server/lib/domain-map';
 import {
   flowEdge, flowGraph, layoutWithElk, suggestId,
   type FlowCapability, type FlowEdge, type FlowNode, type FlowRelation
@@ -26,6 +27,7 @@ const props = withDefaults(defineProps<{
   relations: readonly FlowRelation[];
   template?: EditableMapTemplate;
   scope?: string;
+  domain?: DomainState;
   initialViewport?: { x: number; y: number; zoom: number };
   initialPositions?: Record<string, { x: number; y: number }>;
 }>(), { template: 'strategic', scope: '' });
@@ -48,6 +50,7 @@ const editedNodes = ref<FlowCapability[]>([]);
 const removedNodes = ref<string[]>([]);
 const removedEdges = ref<FlowRelation[]>([]);
 const edgeKey = (edge: FlowRelation) => `${edge.from}>${edge.to}:${edge.type}`;
+const legacyDomainNode = (id: string) => props.template === 'domain' && /^(context|aggregate):/.test(id);
 /** Картина на холсте: подтверждённое с правками и удалениями плюс новое. */
 const shownCapabilities = computed(() => {
   const gone = new Set(removedNodes.value);
@@ -122,6 +125,7 @@ const kinds = computed(() => {
 });
 function onPaneMenu(event: MouseEvent) {
   event.preventDefault();
+  if (legacyDomainNode(props.scope)) return;
   const box = shell.value?.getBoundingClientRect();
   menu.value = { x: event.clientX - (box?.left ?? 0), y: event.clientY - (box?.top ?? 0), at: screenToFlowCoordinate({ x: event.clientX, y: event.clientY }) };
   menuQuery.value = '';
@@ -149,8 +153,9 @@ function canBeParent(candidate: FlowCapability) {
   return true;
 }
 const parentItems = computed(() => [{ label: t('maps.editor.noParent'), value: NO_PARENT },
-  ...shownCapabilities.value.filter(canBeParent).map((item) => ({ label: `${item.title ?? item.id} (${item.id})`, value: item.id }))]);
+  ...shownCapabilities.value.filter((item) => !legacyDomainNode(item.id) && canBeParent(item)).map((item) => ({ label: `${item.title ?? item.id} (${item.id})`, value: item.id }))]);
 const nodeProblem = computed(() => {
+  if (nodeForm.mode === 'edit' && legacyDomainNode(nodeForm.id)) return nodeForm.title.trim() ? '' : t('maps.editor.needFields');
   if (!/^[A-Za-z0-9][A-Za-z0-9.-]*$/.test(nodeForm.id)) return t('maps.editor.badId');
   if (nodeForm.mode === 'add' && taken.value.has(nodeForm.id)) return t('maps.editor.takenId');
   if (!nodeForm.title.trim() || !nodeForm.summary.trim()) return t('maps.editor.needFields');
@@ -199,8 +204,9 @@ function clean(node: FlowCapability): FlowCapability {
 
 /** Delete убирает выбранное: новое — с холста, подтверждённое — разделом `removed` черновика. */
 function removeSelected() {
-  const nodeIds = getSelectedNodes.value.map((node) => node.id);
-  const edgeList = getSelectedEdges.value.filter((edge) => !(edge.data as { structural?: boolean } | undefined)?.structural);
+  const nodeIds = getSelectedNodes.value.map((node) => node.id).filter((id) => !legacyDomainNode(id));
+  const edgeList = getSelectedEdges.value.filter((edge) => !legacyDomainNode(edge.source) && !legacyDomainNode(edge.target)
+    && !(edge.data as { structural?: boolean } | undefined)?.structural);
   if (nodeIds.length === 0 && edgeList.length === 0) return;
   const freshIds = new Set(freshNodes.value.map((node) => node.id));
   freshNodes.value = freshNodes.value.filter((node) => !nodeIds.includes(node.id));
@@ -245,7 +251,7 @@ const selection = computed(() => {
   const ids = new Set(getSelectedNodes.value.map((node) => node.id));
   return shownCapabilities.value.filter((node) => ids.has(node.id));
 });
-const canGroup = computed(() => selection.value.length > 1 && new Set(selection.value.map((node) => node.parent)).size === 1);
+const canGroup = computed(() => selection.value.length > 1 && selection.value.every((node) => !legacyDomainNode(node.id)) && new Set(selection.value.map((node) => node.parent)).size === 1);
 function openGroup() {
   if (!canGroup.value) return;
   Object.assign(groupForm, { open: true, title: '', summary: '', members: selection.value.map((node) => node.id) });
@@ -269,6 +275,7 @@ const edgeForm = reactive({ open: false, from: '', to: '', type: '', summary: ''
 const edgeKinds = computed(() => (standard?.edgeKinds ?? []).map((kind) => ({ label: kind.title, value: kind.id })));
 function onConnect(connection: Connection) {
   if (!connection.source || !connection.target || connection.source === connection.target) return;
+  if (legacyDomainNode(connection.source) || legacyDomainNode(connection.target)) return;
   Object.assign(edgeForm, { open: true, from: connection.source, to: connection.target, type: standard?.edgeKinds[0]?.id ?? '', summary: '' });
 }
 const edgeKindNeedsLabel = computed(() => {
@@ -316,7 +323,7 @@ const preview = ref(false);
 const failure = ref<{ message: string; blockers: string[] } | null>(null);
 const savedNote = ref('');
 const draft = computed(() => visualMapDraft(props.template, [...freshNodes.value, ...editedNodes.value],
-  freshEdges.value, removedNodes.value, removedRelations.value));
+  freshEdges.value, removedNodes.value, removedRelations.value, props.domain));
 async function save() {
   if (pendingCount.value === 0 || !allowed('edit_draft').allowed) return;
   saving.value = true;
@@ -438,9 +445,9 @@ async function save() {
       <template #body>
         <div class="space-y-3" data-map-editor-node-form>
           <UFormField :label="t('maps.editor.fTitle')"><UInput v-model="nodeForm.title" class="w-full" name="title" /></UFormField>
-          <UFormField :label="t('maps.editor.fSummary')"><UTextarea v-model="nodeForm.summary" class="w-full" :rows="2" name="summary" /></UFormField>
-          <UFormField :label="t('maps.editor.fNodeKind')"><USelect v-model="nodeForm.kind" :items="nodeKinds" class="w-full" /></UFormField>
-          <UFormField :label="t('maps.editor.fParent')"><USelect v-model="nodeForm.parent" :items="parentItems" class="w-full" /></UFormField>
+          <UFormField v-if="!legacyDomainNode(nodeForm.id) || nodeForm.id.startsWith('context:')" :label="t('maps.editor.fSummary')"><UTextarea v-model="nodeForm.summary" class="w-full" :rows="2" name="summary" /></UFormField>
+          <UFormField v-if="!legacyDomainNode(nodeForm.id)" :label="t('maps.editor.fNodeKind')"><USelect v-model="nodeForm.kind" :items="nodeKinds" class="w-full" /></UFormField>
+          <UFormField v-if="!legacyDomainNode(nodeForm.id)" :label="t('maps.editor.fParent')"><USelect v-model="nodeForm.parent" :items="parentItems" class="w-full" /></UFormField>
           <UFormField :label="t('maps.editor.fId')"><UInput v-model="nodeForm.id" class="w-full font-mono" name="id" :disabled="nodeForm.mode === 'edit'" @update:model-value="nodeForm.idTouched = true" /></UFormField>
           <p v-if="nodeProblem" class="text-xs text-muted">{{ nodeProblem }}</p>
           <div class="flex justify-end gap-2">

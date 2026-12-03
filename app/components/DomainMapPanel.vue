@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { ContextTree, ContextRelation, DomainState } from '~~/server/lib/domain-map';
 import { standardFor } from '~~/server/lib/map-core';
-import { domainGraph } from '~/utils/domain-graph';
+import { domainEditorGraph, domainGraph } from '~/utils/domain-graph';
 
 /**
  * Доменная карта на экране «Стратегия» (R-0119, A-0004): вторая после стратегической.
@@ -21,15 +21,16 @@ const initialPositions = ref<Record<string, Position>>();
 function toggleEditor() {
   if (!editing.value && reader.value) {
     initialPositions.value = Object.fromEntries(Object.entries(reader.value.editorPositions())
-      .filter(([id]) => id.startsWith('node:')).map(([id, position]) => [id.slice(5), position]));
+      .map(([id, position]) => [domainEditorId(id), position]));
     initialViewport.value = Object.keys(initialPositions.value).length ? reader.value.editorViewport() : undefined;
   }
   editing.value = !editing.value;
 }
 const canEdit = computed(() => allowed('edit_draft').allowed);
+const domainEditorId = (id: string) => id.startsWith('node:') ? id.slice(5) : id;
 const editorScope = computed(() => {
   const id = route.query['group-domain'];
-  return typeof id === 'string' && id.startsWith('node:') ? id.slice(5) : '';
+  return typeof id === 'string' ? domainEditorId(id) : '';
 });
 
 interface DomainView { domain?: DomainState; domainTree?: ContextTree[] }
@@ -41,7 +42,7 @@ const trees = computed(() => data.value?.domainTree ?? []);
 const relations = computed<ContextRelation[]>(() => data.value?.domain?.relations ?? []);
 const graph = computed(() => data.value?.domain ? domainGraph(data.value.domain) : { nodes: [], edges: [] });
 const subjectNodes = computed(() => data.value?.domain?.nodes ?? []);
-const subjectEdges = computed(() => data.value?.domain?.edges ?? []);
+const editorGraph = computed(() => data.value?.domain ? domainEditorGraph(data.value.domain) : { nodes: [], edges: [] });
 const subjectTitles = computed(() => new Map(subjectNodes.value.map((node) => [node.id, node.title ?? node.id])));
 const notation = standardFor('domain')!.standard;
 const kinds = new Map(notation.nodeKinds.map((kind) => [kind.id, kind.title]));
@@ -66,8 +67,8 @@ const KIND_COLOR: Record<string, 'primary' | 'neutral' | 'info'> = { core: 'prim
     <UButton v-if="canEdit" size="sm" variant="soft" :icon="editing ? 'i-lucide-eye' : 'i-lucide-pencil'"
       :aria-pressed="editing" @click="toggleEditor">{{ t(editing ? 'maps.editor.view' : 'maps.editor.open') }}</UButton>
     <ClientOnly v-if="editing && canEdit">
-      <MapFlowEditor template="domain" :project-id="projectId" :scope="editorScope" :capabilities="subjectNodes"
-        :relations="subjectEdges" v-bind="{ initialViewport, initialPositions }" @saved="refresh()" />
+      <MapFlowEditor template="domain" :project-id="projectId" :scope="editorScope" :capabilities="editorGraph.nodes"
+        :relations="editorGraph.edges" :domain="data?.domain" v-bind="{ initialViewport, initialPositions }" @saved="refresh()" />
     </ClientOnly>
     <LazyStandardMapGraph v-if="graph.nodes.length" v-show="!editing || !canEdit" ref="reader" template="domain" :nodes="graph.nodes" :edges="graph.edges">
       <template #node-details="{ node: selected }">
