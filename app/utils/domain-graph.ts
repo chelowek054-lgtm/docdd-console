@@ -23,3 +23,11 @@ export function domainGraph(domain: DomainState) {
   }
   return { nodes, edges };
 }
+
+export function domainEditorGraph(domain: DomainState) {
+  const legacy = domainGraph({ ...domain, nodes: [], edges: [] });
+  return {
+    nodes: [...(domain.nodes ?? []), ...legacy.nodes],
+    edges: [...(domain.edges ?? []), ...legacy.edges.filter((edge) => edge.to.startsWith('context:'))]
+  };
+}
