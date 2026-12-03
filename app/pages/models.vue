@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import type { OrchestrationSettings } from '~~/server/lib/orchestration';
+
 // Экран администратора «Модели»: провайдеры и ключи (T-0022). Значение ключа
 // сюда не приходит — только факт, что он найден; вписанный новый уходит на сервер.
 interface Setting { clearKey?: boolean; id: string; label?: string; type: 'openai' | 'anthropic'; baseUrl?: string; model: string; apiKeyEnv?: string; apiKey?: string; closedData?: boolean; enabled?: boolean; hasKey?: boolean }
-interface Loaded { agents?: string[]; verified?: string[]; chatHidden?: string[]; routes?: Record<string, { providerId: string; model?: string }>; providers: Setting[]; registry: Array<{ id: string; label: string; kind: string; available: boolean; reason?: string }> }
+interface Loaded { agents?: string[]; verified?: string[]; chatHidden?: string[]; orchestration?: OrchestrationSettings; routes?: Record<string, { providerId: string; model?: string }>; providers: Setting[]; registry: Array<{ id: string; label: string; kind: string; available: boolean; reason?: string }> }
 const { t, locale } = useT();
 const { data, refresh } = await useFetch<Loaded | { error: { message: string } }>('/api/llm/models', { ignoreResponseError: true });
 const error = computed(() => (data.value && 'error' in data.value ? data.value.error.message : ''));
@@ -17,21 +19,36 @@ watchEffect(() => { if (data.value && 'providers' in data.value) routes.value = 
 const providerIds = computed(() => ['claude-code', ...agents.value, ...providers.value.map((p) => p.id)]);
 function addRoute() { routes.value.push({ kind: 'ask', providerId: 'claude-code', model: '' }); }
 const routesBody = () => Object.fromEntries(routes.value.filter((r) => r.kind).map((r) => [r.kind, { providerId: r.providerId, ...(r.model ? { model: r.model } : {}) }]));
-// Расходы за месяц (оценка по символам) и очередь запросов выбранного проекта (T-0024, T-0026).
+// Месячная сводка по выбранному проекту.
 interface TaskRow { taskId: string; kind: string; requests: number; input: number; output: number; cacheRead: number; cacheWrite: number; estimated: number }
 interface Total { requests: number; ms: number; chars: number; costUsd: number; tokens?: number; estimated?: number }
 /** «≈» — только когда в сумме есть оценка по символам (R-0093); по токенам провайдера — точно. */
 const money = (tot: Total) => `${tot.estimated ? '≈ ' : ''}$${tot.costUsd.toFixed(3)}${tot.tokens ? t('t83.m7.tok', { n: tot.tokens.toLocaleString(locale.value === 'ru' ? 'ru-RU' : 'en-US') }) : ''}`;
-const { data: usage } = await useFetch<{ month: string; total: Total; byUser: Record<string, Total>; byModel: Record<string, Total>; byTask?: TaskRow[] }>('/api/llm/usage', { ignoreResponseError: true });
-const { data: projectList } = await useFetch<{ projects?: Array<{ id: string; name?: string }> } | Array<{ id: string; name?: string }>>('/api/projects', { ignoreResponseError: true });
-const projectOptions = computed(() => { const v = projectList.value; return Array.isArray(v) ? v : (v?.projects ?? []); });
-const queueProject = ref('');
-watchEffect(() => { if (!queueProject.value && projectOptions.value[0]) queueProject.value = projectOptions.value[0].id; });
-interface Job { id: string; user: string; kind: string; state: string; note?: string; answer?: string; ms?: number }
-const jobs = ref<Job[]>([]);
-async function loadQueue() { if (queueProject.value) jobs.value = (await $fetch<{ jobs: Job[] }>(`/api/projects/${encodeURIComponent(queueProject.value)}/llm/queue`).catch(() => ({ jobs: [] }))).jobs; }
-async function cancelJob(id: string) { await $fetch(`/api/projects/${encodeURIComponent(queueProject.value)}/llm/queue/${id}`, { method: 'DELETE' }).catch(() => null); await loadQueue(); }
-onMounted(() => { void loadQueue(); const timer = setInterval(() => void loadQueue(), 3000); onBeforeUnmount(() => clearInterval(timer)); });
+interface ProjectUsage { month: string; total: Total; byModel: Record<string, Total>; byTask?: TaskRow[] }
+const props = defineProps<{ embedded?: boolean; initialSection?: 'orchestration' }>();
+const section = ref<'connections' | 'orchestration' | 'usage'>(props.initialSection ?? 'connections');
+const route = useRoute();
+const usage = ref<ProjectUsage>();
+const usageError = ref(false);
+const usageLoading = ref(false);
+const usageProject = computed(() => typeof route.params.id === 'string' ? route.params.id : '');
+watch([section, usageProject], async ([tab, projectId], _previous, onCleanup) => {
+  usage.value = undefined;
+  usageError.value = false;
+  usageLoading.value = false;
+  if (tab !== 'usage' || !projectId) return;
+  const controller = new AbortController();
+  onCleanup(() => controller.abort());
+  usageLoading.value = true;
+  try {
+    const result = await $fetch<ProjectUsage>('/api/llm/usage', { query: { projectId }, signal: controller.signal });
+    if (!controller.signal.aborted) usage.value = result;
+  } catch {
+    if (!controller.signal.aborted) usageError.value = true;
+  } finally {
+    if (!controller.signal.aborted) usageLoading.value = false;
+  }
+});
 
 const cliProviders = computed(() => registry.value.filter((item) => item.kind === 'agent'));
 const connection = ref<'cli' | 'api'>(routes.value.find((route) => route.kind === 'ask')?.providerId.match(/^(claude-code|codex-cli|gemini-cli)$/) ? 'cli' : 'api');
@@ -56,7 +73,7 @@ async function save(verifyProviderId?: string) {
   try {
     const result = await $fetch<{ ok?: boolean; error?: { message: string }; verification?: { ok: boolean } }>('/api/llm/models', {
       method: 'PUT',
-      body: { providers: providers.value, routes: outgoingRoutes, agents: agents.value, verifyProviderId, chatHidden: hidden.value },
+      body: { providers: providers.value, routes: outgoingRoutes, agents: agents.value, verifyProviderId, chatHidden: hidden.value, orchestration: orchestration.value },
       ignoreResponseError: true
     } as never).catch(() => null);
     if (result?.verification && verifyProviderId) probe.value = { id: verifyProviderId, ok: result.verification.ok };
@@ -104,7 +121,7 @@ async function useInChat(providerId: string) {
   agents.value = previousAgents;
   hidden.value = previousHidden;
 }
-const props = defineProps<{ embedded?: boolean }>();
+
 const verified = computed(() => data.value && 'providers' in data.value ? (data.value.verified ?? []) : []);
 const hidden = ref<string[]>([]);
 watchEffect(() => { if (data.value && 'providers' in data.value) hidden.value = [...(data.value.chatHidden ?? [])]; });
@@ -122,6 +139,49 @@ async function verifyModel(id: string, visible?: boolean) {
 }
 
 const inChat = (id: string) => verified.value.includes(id) && !hidden.value.includes(id);
+const orchestration = ref<OrchestrationSettings>({ orchestratorId: '', executors: [] });
+watchEffect(() => {
+  if (data.value && 'providers' in data.value) {
+    const value = data.value.orchestration;
+    orchestration.value = { orchestratorId: value?.orchestratorId ?? '', executors: (value?.executors ?? []).map((profile) => ({ ...profile })) };
+  }
+});
+const orchestrationModels = computed(() => registry.value.filter((model) =>
+  model.available && verified.value.includes(model.id) && providerIds.value.includes(model.id)));
+const orchestratorSelection = computed({
+  get: () => orchestration.value.orchestratorId || ':none',
+  set: (value: string) => { orchestration.value.orchestratorId = value === ':none' ? '' : value; }
+});
+const profileFor = (id: string) => orchestration.value.executors.find((profile) => profile.providerId === id);
+function toggleExecutor(id: string, enabled: boolean) {
+  if (enabled && !profileFor(id)) orchestration.value.executors.push({ providerId: id, description: '' });
+  if (!enabled) orchestration.value.executors = orchestration.value.executors.filter((profile) => profile.providerId !== id);
+}
+const orchText = computed(() => locale.value === 'ru'
+  ? { title: 'Оркестрация', lead: 'Оркестратор', none: 'Не выбран', pool: 'Исполнители', empty: 'Сначала проверьте подключение модели.' }
+  : { title: 'Orchestration', lead: 'Orchestrator', none: 'None selected', pool: 'Executors', empty: 'Verify a model connection first.' });
+const trialExecutors = computed(() => orchestrationModels.value.filter((model) => model.kind === 'chat' && model.id !== orchestratorSelection.value));
+const trialRunning = ref(false);
+const trialStatus = ref('');
+watch(orchestration, () => { trialStatus.value = ''; }, { deep: true });
+async function runOrchestrationTrial() {
+  if (trialRunning.value) return;
+  trialRunning.value = true;
+  trialStatus.value = '';
+  try {
+    const previous = data.value && 'providers' in data.value ? data.value.orchestration : undefined;
+    if (JSON.stringify(previous) !== JSON.stringify(orchestration.value) && !await save()) return;
+    const result = await $fetch<{ ok: boolean; orchestrator: string; executor: string; inputTokens?: number; outputTokens?: number; error?: { message: string } }>('/api/llm/models/orchestration-test', { method: 'POST', ignoreResponseError: true });
+    trialStatus.value = result.error?.message ?? `${result.orchestrator} → ${result.executor} · ${locale.value === 'ru' ? 'Делегирование проверено. Ответ: 4' : 'Delegation verified. Answer: 4'}`;
+    if (result.inputTokens !== undefined && result.outputTokens !== undefined) {
+      trialStatus.value += ` · ${result.inputTokens} → ${result.outputTokens} ${locale.value === 'ru' ? 'ток.' : 'tokens'}`;
+    }
+  } catch {
+    trialStatus.value = t('mod.noLink');
+  } finally {
+    trialRunning.value = false;
+  }
+}
 </script>
 
 <template>
@@ -129,11 +189,17 @@ const inChat = (id: string) => verified.value.includes(id) && !hidden.value.incl
     <h1 v-if="!props.embedded" class="text-xl font-semibold">{{ t('mod.title') }}</h1>
     <p v-if="error" class="text-error">{{ error }}</p>
     <template v-else>
+      <UTabs v-model="section" :content="false" :items="[
+        { label: t('mod.connectionsTab'), value: 'connections' },
+        { label: orchText.title, value: 'orchestration' },
+        { label: t('mod.usageTab'), value: 'usage' }
+      ]" />
+      <p v-if="saved && section !== 'usage'" role="status" class="text-sm">{{ saved }}</p>
+      <template v-if="section === 'connections'">
       <div class="flex flex-wrap items-center gap-3">
         <UTabs v-model="connection" :content="false" :items="[{ label: t('mod.apiTab'), value: 'api' }, { label: t('mod.cliTab'), value: 'cli' }]" />
         <UBadge v-if="inChat(savedChat)" variant="soft" color="neutral">{{ t('mod.currentChat', { name: chatLabel }) }}</UBadge>
       </div>
-      <p v-if="saved" role="status" class="text-sm">{{ saved }}</p>
       <section v-if="connection === 'cli'" class="max-w-3xl space-y-3">
         <p class="text-sm text-muted">{{ t('mod.cliHint') }}</p>
         <div v-for="item in cliOptions" :key="item.id" class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-default p-4">
@@ -206,12 +272,34 @@ const inChat = (id: string) => verified.value.includes(id) && !hidden.value.incl
         </div>
         <UButton variant="ghost" color="neutral" @click="addRoute">{{ t('mod.addRoute') }}</UButton>
       </details>
-      <UButton variant="outline" :loading="saving" @click="save()">{{ t('mod.save') }}</UButton>
-      <template v-if="!props.embedded">
-      <h2 class="pt-3 font-medium">{{ t('mod.spend', { month: usage?.month ?? '' }) }}</h2>
+      </template>
+      <section v-else-if="section === 'orchestration'" class="max-w-3xl space-y-3 rounded-lg border border-default p-4">
+        <p v-if="!orchestrationModels.length" class="text-sm text-muted">{{ orchText.empty }}</p>
+        <template v-else>
+          <label class="grid gap-1 text-sm">
+            {{ orchText.lead }}
+            <USelect v-model="orchestratorSelection" :items="[{ label: orchText.none, value: ':none' }, ...orchestrationModels.map((model) => ({ label: model.label, value: model.id }))]" />
+          </label>
+          <fieldset class="space-y-2">
+            <legend class="text-sm font-medium">{{ orchText.pool }}</legend>
+            <p v-if="!trialExecutors.length" class="text-sm text-muted">{{ locale === 'ru' ? 'Для пробы нужно отдельное проверенное API-подключение.' : 'Verify a separate API connection for the trial.' }}</p>
+            <UCheckbox v-for="model in trialExecutors" :key="model.id" :label="model.label" :model-value="!!profileFor(model.id)"
+              @update:model-value="toggleExecutor(model.id, $event === true)" />
+          </fieldset>
+          <p class="text-sm text-muted">{{ locale === 'ru' ? 'Изменения сохранятся перед запуском. Оркестратор выберет исполнителя, который получит пример 2 + 2. Ожидаемый ответ — 4.' : 'Changes are saved before the test. The orchestrator selects an executor to answer 2 + 2. The expected reply is 4.' }}</p>
+          <UButton variant="outline" :loading="trialRunning" :disabled="saving || !orchestration.orchestratorId || !trialExecutors.some(model => profileFor(model.id))"  @click="runOrchestrationTrial">
+            {{ locale === 'ru' ? 'Проверить делегирование' : 'Test delegation' }}
+          </UButton>
+          <p v-if="trialStatus" role="status" class="text-sm">{{ trialStatus }}</p>
+        </template>
+      </section>
+      <section v-else class="max-w-3xl space-y-3">
+      <p v-if="!usageProject" class="text-sm text-muted">{{ t('mod.usageNoProjects') }}</p>
+      <p v-if="usageLoading" role="status" class="text-sm text-muted">{{ t('mod.checking') }}</p>
+      <p v-if="usageError" role="alert" class="text-sm text-error">{{ t('mod.usageError') }}</p>
+      <h2 v-if="usage" class="pt-3 font-medium">{{ t('mod.spend', { month: usage.month }) }}</h2>
       <p v-if="usage" class="text-sm">{{ t('mod.requests') }}: {{ usage.total.requests }}, {{ money(usage.total) }}</p>
       <ul v-if="usage" class="text-sm text-muted">
-        <li v-for="(tot, who) in usage.byUser" :key="'u' + who">{{ who }}: {{ tot.requests }} {{ t('mod.req') }}, {{ money(tot) }}</li>
         <li v-for="(tot, model) in usage.byModel" :key="'m' + model">{{ model }}: {{ tot.requests }} {{ t('mod.req') }}, {{ money(tot) }}</li>
       </ul>
       <template v-if="usage?.byTask?.length">
@@ -220,15 +308,8 @@ const inChat = (id: string) => verified.value.includes(id) && !hidden.value.incl
           <li v-for="row in usage.byTask" :key="row.taskId + row.kind">{{ row.estimated ? '≈ ' : '' }}{{ t('mod.taskRow', { task: row.taskId, kind: row.kind, n: row.requests, input: row.input, output: row.output, read: row.cacheRead, write: row.cacheWrite }) }}</li>
         </ul>
       </template>
-      <h2 class="pt-3 font-medium">{{ t('mod.queue') }}</h2>
-      <USelect v-model="queueProject" :items="projectOptions.map((p) => ({ label: p.name ?? p.id, value: p.id }))" @update:model-value="loadQueue" />
-      <ul class="text-sm">
-        <li v-for="job in jobs" :key="job.id">{{ job.kind }} · {{ job.user }} · {{ job.state }}{{ job.note ? ' — ' + job.note : '' }}
-          <UButton v-if="job.state === 'queued' || job.state === 'running'" size="xs" variant="ghost" color="error" @click="cancelJob(job.id)">{{ t('mod.cancel') }}</UButton>
-          <details v-if="job.answer"><summary>{{ t('t83.m4.md.answer') }}{{ job.ms ? t('t83.m4.md.ms', { ms: job.ms }) : '' }}</summary><pre class="whitespace-pre-wrap">{{ job.answer }}</pre></details>
-        </li>
-      </ul>
-      </template>
+      </section>
+      <UButton v-if="section !== 'usage'" variant="outline" :loading="saving" @click="save()">{{ t('mod.save') }}</UButton>
     </template>
   </UContainer>
 </template>

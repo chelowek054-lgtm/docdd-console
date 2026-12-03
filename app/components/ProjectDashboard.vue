@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { buildOverview, type PhaseStage } from '~~/server/lib/overview';
+import { buildOverview, overviewCapabilities, releaseScope, type PhaseStage } from '~~/server/lib/overview';
 import type { ProjectMap } from '~~/server/lib/maps';
 
 /**
@@ -11,19 +11,30 @@ const props = defineProps<{ projectId: string }>();
 const { t, locale } = useT();
 const { index, records } = useProjectIndex(() => props.projectId);
 
-const overview = computed(() => buildOverview(records.value, index.value?.verificationResults ?? {}, index.value?.issues ?? []));
+const selectedRelease = ref('all');
+const releaseOptions = computed(() => records.value.filter((record) => record.type === 'release'));
+const release = computed(() => releaseOptions.value.find((record) => record.id === selectedRelease.value));
+const scope = computed(() => releaseScope(release.value?.extra.scope));
+const hasScope = computed(() => !!scope.value && Object.values(scope.value).some((ids) => ids.length > 0));
+const overview = computed(() => buildOverview(records.value, index.value?.verificationResults ?? {}, index.value?.issues ?? [], undefined,
+  release.value ? scope.value ?? { tasks: [], checks: [], requirements: [], capabilities: [] } : undefined));
+const readinessAllowed = computed(() => !release.value || release.value.status === 'approved' && hasScope.value);
+const language = (ru: string, en: string) => locale.value === 'ru' ? ru : en;
+const noData = computed(() => language('Нет данных', 'No data'));
+const percentLabel = (percent: number, total: number) => total && readinessAllowed.value ? `${percent}%` : noData.value;
+const outcomeLabels = computed(() => ({
+  passed: language('Пройдено', 'Passed'), failed: language('Упало', 'Failed'),
+  blocked: language('Заблокировано', 'Blocked'), skipped: language('Пропущено', 'Skipped'),
+  neverRun: language('Не запускалось', 'Never run')
+}));
 const base = computed(() => `/projects/${props.projectId}`);
 
 // Возможности и метрики — после показа: странице они не нужны для первой отрисовки.
 const { data: mapData } = useFetch<Partial<ProjectMap>>(() => `/api/projects/${props.projectId}/map?kind=functional`, { key: () => `dash-map:${props.projectId}`, server: false, lazy: true });
-const capabilities = computed(() => {
-  const all = mapData.value?.functional?.capabilities ?? [];
-  const parents = new Set(all.map((item) => item.parent).filter(Boolean));
-  const leaves = all.filter((item) => !parents.has(item.id));
-  const count = (status: string) => leaves.filter((item) => item.status === status).length;
-  const implemented = count('implemented');
-  return { total: leaves.length, implemented, partial: count('partial'), notImplemented: count('not_implemented'), percent: leaves.length ? Math.round((implemented / leaves.length) * 100) : 0 };
-});
+const capabilities = computed(() => overviewCapabilities(
+  release.value && !scope.value ? [] : mapData.value?.functional?.capabilities ?? [],
+  scope.value ?? undefined, overview.value.included.tasks
+));
 
 interface Observability { configured: boolean; dashboard: string | null; metrics: { id: string; label: string; unit: string; value: number | null; warn: number | null; error?: string }[] }
 const { data: obs } = useFetch<Observability>(() => `/api/projects/${props.projectId}/observability`, { key: () => `obs:${props.projectId}`, server: false, lazy: true });
@@ -56,13 +67,36 @@ const formatValue = (value: number) => (Math.abs(value) >= 100 ? Math.round(valu
 
 <template>
   <div class="space-y-4">
+    <div class="flex flex-wrap items-center gap-3">
+      <USelect v-model="selectedRelease" :aria-label="language('Объём обзора', 'Overview scope')"
+        :items="[{ value: 'all', label: language('Весь проект', 'Entire project') }, ...releaseOptions.map((item) => ({ value: item.id, label: String(item.extra.version ?? item.title) }))]" />
+      <p v-if="release" class="text-sm text-muted">
+        {{ !hasScope ? language('Объём релиза не задан', 'Release scope is undefined')
+          : readinessAllowed ? language('Утверждённый объём', 'Approved scope') : language('Черновик объёма', 'Draft scope') }}
+      </p>
+      <NuxtLink v-if="release" :to="`${base}/records/${release.id}`" class="text-sm text-primary">{{ release.id }}</NuxtLink>
+    </div>
+    <details v-if="release && scope" class="rounded border border-default p-3 text-sm">
+      <summary class="cursor-pointer">{{ language('Что входит в расчёт', 'What is counted') }}</summary>
+      <div class="mt-2 grid gap-3 md:grid-cols-3">
+        <div v-for="group in [{ title: t('ov.requirements'), items: overview.included.requirements }, { title: t('ov.tasks'), items: overview.included.tasks }]" :key="group.title">
+          <h2 class="font-medium">{{ group.title }} · {{ group.items.length }}</h2>
+          <ul><li v-for="item in group.items" :key="item.id"><RecordLink :project-id="projectId" :record-id="item.id" :record="item" /></li></ul>
+        </div>
+        <div>
+          <h2 class="font-medium">{{ t('ov.capabilities') }} · {{ capabilities.total }}</h2>
+          <ul><li v-for="item in capabilities.items" :key="item.id">{{ item.title ?? item.id }}</li></ul>
+          <p v-if="capabilities.ambiguousMaps.length" class="text-warning">{{ language('Укажите возможности явно для карт', 'Select capabilities explicitly for maps') }} {{ capabilities.ambiguousMaps.join(', ') }}</p>
+        </div>
+      </div>
+    </details>
     <!-- Сводка: четыре вопроса реального проекта, у каждого — полоса прогресса. -->
     <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       <NuxtLink :to="`${base}/documents?type=requirement`" class="block">
         <UCard :ui="{ body: 'p-4 space-y-2' }">
           <p class="text-sm text-muted">{{ t('ov.requirements') }}</p>
-          <p class="text-3xl font-semibold">{{ overview.requirements.percent }}%</p>
-          <UProgress :model-value="overview.requirements.percent" color="success" size="sm" />
+          <p class="text-3xl font-semibold">{{ percentLabel(overview.requirements.percent, overview.requirements.total) }}</p>
+          <UProgress v-if="readinessAllowed && overview.requirements.total" :model-value="overview.requirements.percent" color="success" size="sm" />
           <p class="text-xs text-muted">{{ t('ov.reqLine', { done: overview.requirements.done, total: overview.requirements.total, work: overview.requirements.inWork, none: overview.requirements.noTasks }) }}</p>
         </UCard>
       </NuxtLink>
@@ -70,8 +104,8 @@ const formatValue = (value: number) => (Math.abs(value) >= 100 ? Math.round(valu
       <NuxtLink :to="`${base}/work?tab=tasks`" class="block">
         <UCard :ui="{ body: 'p-4 space-y-2' }">
           <p class="text-sm text-muted">{{ t('ov.tasks') }}</p>
-          <p class="text-3xl font-semibold">{{ overview.tasks.percent }}%</p>
-          <div class="flex h-2 overflow-hidden rounded-full bg-elevated" role="img" :aria-label="t('ov.tasksBar')">
+          <p class="text-3xl font-semibold">{{ percentLabel(overview.tasks.percent, overview.tasks.total) }}</p>
+          <div v-if="readinessAllowed && taskTotal" class="flex h-2 overflow-hidden rounded-full bg-elevated" role="img" :aria-label="t('ov.tasksBar')">
             <div
               v-for="segment in TASK_SEGMENTS"
               :key="segment.status"
@@ -88,21 +122,26 @@ const formatValue = (value: number) => (Math.abs(value) >= 100 ? Math.round(valu
         </UCard>
       </NuxtLink>
 
-      <NuxtLink :to="`${base}/verify?tab=checks`" class="block">
         <UCard :ui="{ body: 'p-4 space-y-2' }">
           <p class="text-sm text-muted">{{ t('ov.checks') }}</p>
-          <p class="text-3xl font-semibold" :class="overview.checks.failed ? 'text-error' : ''">{{ overview.checks.percent }}%</p>
-          <UProgress :model-value="overview.checks.percent" :color="overview.checks.failed ? 'error' : 'success'" size="sm" />
+          <p class="text-3xl font-semibold" :class="overview.checks.failed ? 'text-error' : ''">{{ percentLabel(overview.checks.percent, overview.checks.total) }}</p>
+          <p class="text-sm">{{ overview.checks.done }}/{{ overview.checks.total }}</p>
+          <UProgress v-if="readinessAllowed && overview.checks.total" :model-value="overview.checks.percent" :color="overview.checks.failed ? 'error' : 'success'" size="sm" />
           <p class="text-xs text-muted">{{ t('ov.checksAuto', { passed: overview.checks.auto.passed, total: overview.checks.auto.total }) }} · {{ t('ov.checksManual', { passed: overview.checks.manual.passed, total: overview.checks.manual.total }) }}</p>
-          <p class="text-xs" :class="overview.checks.failed ? 'text-error' : 'text-muted'">{{ t('ov.checksBad', { failed: overview.checks.failed, never: overview.checks.neverRun }) }}</p>
+          <details v-for="(checks, state) in overview.checks.outcomes" :key="state" class="text-xs">
+            <summary class="cursor-pointer">{{ outcomeLabels[state] }} {{ checks.length }}</summary>
+            <p v-if="!checks.length" class="text-muted">{{ noData }}</p>
+            <ul v-else class="space-y-1">
+              <li v-for="check in checks" :key="check.id"><RecordLink :project-id="projectId" :record-id="check.id" :record="check" /></li>
+            </ul>
+          </details>
         </UCard>
-      </NuxtLink>
 
       <NuxtLink :to="`${base}/maps`" class="block">
         <UCard :ui="{ body: 'p-4 space-y-2' }">
           <p class="text-sm text-muted">{{ t('ov.capabilities') }}</p>
-          <p class="text-3xl font-semibold">{{ capabilities.percent }}%</p>
-          <UProgress :model-value="capabilities.percent" color="primary" size="sm" />
+          <p class="text-3xl font-semibold">{{ capabilities.ambiguousMaps.length ? language('Уточните объём', 'Clarify scope') : percentLabel(capabilities.percent, capabilities.total) }}</p>
+          <UProgress v-if="readinessAllowed && capabilities.total && !capabilities.ambiguousMaps.length" :model-value="capabilities.percent" color="primary" size="sm" />
           <p class="text-xs text-muted">{{ t('ov.capLine', { done: capabilities.implemented, partial: capabilities.partial, none: capabilities.notImplemented }) }}</p>
         </UCard>
       </NuxtLink>

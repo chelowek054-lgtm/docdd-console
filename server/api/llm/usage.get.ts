@@ -8,21 +8,22 @@ import { fail } from '../../utils/http';
 import { findProject } from '../../utils/projects';
 import { readUsage } from '../../utils/llm-usage-store';
 
-/** Сводка расходов за месяц (`?month=YYYY-MM`, по умолчанию текущий) по людям и моделям; `?projectId=` — один проект. Суммы — оценка по символам. */
+/** Месячная сводка по моделям и задачам одного проекта. */
 export default defineEventHandler(async (event) => {
   const query = getQuery(event);
-  // Сводка по людям и ценам: администратору и роли pm/architect (право `team`) проекта из ?projectId=. Без входа — открыто.
+  const projectId = typeof query.projectId === 'string' ? query.projectId : '';
+  const project = projectId ? await findProject(projectId) : undefined;
+  if (!project) return fail(event, 404, 'project_not_found', 'Откройте проект для просмотра расхода');
+  // Командный доступ проверяется по манифесту запрошенного проекта.
   const user = (event.context as { user?: { login: string; admin: boolean } }).user;
   if (user) {
     let team: TeamMember[] | undefined;
-    const project = typeof query.projectId === 'string' ? await findProject(query.projectId) : undefined;
-    if (project) { try { team = readManifest(project.root).team; } catch { team = undefined; } }
-    if (!user.admin && !can(user, team, 'team').allowed) return fail(event, 403, 'forbidden', 'Расходы по людям видят администратор, pm и architect');
+    try { team = readManifest(project.root).team; } catch { team = undefined; }
+    if (!user.admin && !can(user, team, 'team').allowed) return fail(event, 403, 'forbidden', 'Расход проекта доступен администратору, руководителю и архитектору');
   }
   const month = typeof query.month === 'string' && /^\d{4}-\d{2}$/.test(query.month) ? query.month : new Date().toISOString().slice(0, 7);
-  const projectId = typeof query.projectId === 'string' && query.projectId !== '' ? query.projectId : undefined;
   const usage = readUsage();
-  // Только задачи: строки «вне задачи» уже есть в сводке по людям и моделям.
-  const byTask = tokenRows(usage.filter((record) => record.at.startsWith(month)), projectId ? { projectIds: [projectId] } : {}).filter((row) => row.taskId);
-  return { ...summarize(usage, month, projectId), byTask };
+  const byTask = tokenRows(usage.filter((record) => record.at.startsWith(month)), { projectIds: [projectId] }).filter((row) => row.taskId);
+  const { byUser: _private, ...summary } = summarize(usage, month, projectId);
+  return { ...summary, byTask };
 });

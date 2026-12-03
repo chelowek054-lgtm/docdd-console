@@ -19,7 +19,7 @@ const nodes = computed(() => {
     };
   });
 });
-const edges = computed(() => props.graph.edges.map((edge, index) => ({
+const edges = computed(() => props.graph.functionalLines ?? props.graph.edges.map((edge, index) => ({
   from: edge.from, to: edge.to, type: String(index),
   filterType: edge.filterType ?? edge.link?.direction ?? (props.template === 'codebase' ? 'import' : 'relation'),
   count: edge.link?.imports.length ?? 1,
@@ -27,6 +27,7 @@ const edges = computed(() => props.graph.edges.map((edge, index) => ({
 })));
 const indicators = computed(() => Object.fromEntries(Object.entries(props.graph.nodes).map(([id, node]) => [id, {
   muted: Boolean(node.ghost || node.pending),
+  expandable: !node.ghost && Boolean(node.expandable || node.group || node.capabilityGroup || node.flowGroup),
   ...(node.group ? {
     children: node.group.moduleCount,
     incoming: node.group.usedBy.reduce((sum, edge) => sum + edge.count, 0),
@@ -49,7 +50,7 @@ defineExpose({
 </script>
 
 <template>
-  <LazyStandardMapGraph ref="canvas" projected :template="template" :nodes="nodes" :edges="edges" :view-id="viewId" :map-id="mapId" :indicators="indicators" :frame-title="frameTitle" :frame-hierarchy="graph.frameHierarchy"
+  <LazyStandardMapGraph ref="canvas" projected :inspect-lines="!!graph.functionalLines" :template="template" :nodes="nodes" :edges="edges" :view-id="viewId" :map-id="mapId" :indicators="indicators" :frame-title="frameTitle" :frame-hierarchy="graph.frameHierarchy"
     @select="emit('select', $event)" @open="emit('open', $event)"
     @relation="onRelation" @clear="emit('clear')">
     <template #navigation><slot name="navigation" /></template>

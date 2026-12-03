@@ -73,7 +73,7 @@ export interface ApplyResult {
   changed: string[];
 }
 
-export type ApplyOutcome = ApplyResult | { ok: false; code: string; message: string };
+type ApplyOutcome = ApplyResult | { ok: false; code: string; message: string };
 
 /**
  * Записывает подтверждённый человеком порядок: каждой фазе — `rank` по месту в списке и

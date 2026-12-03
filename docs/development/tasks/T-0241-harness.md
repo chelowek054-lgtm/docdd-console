@@ -2,11 +2,11 @@
 id: T-0241
 type: task
 title: 'Харнесс: запуск задачи из консоли'
-status: backlog
+status: in_progress
 change: feature
 reuse: none
 created: 2026-11-23
-updated: 2026-11-23
+updated: 2026-11-27
 links:
   implements: [R-0157]
   decided_by: [A-0014]
@@ -25,3 +25,5 @@ links:
 ## Журнал
 
 - 2026-11-23 · заведена из разбора razbor-2026-11-23.md (п. 10.2; A-0014) · модель
+- 2026-11-27 14:56 · готова к работе · Codex
+- 2026-11-27 14:56 · в разработку · Codex

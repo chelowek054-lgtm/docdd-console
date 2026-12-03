@@ -1,7 +1,18 @@
 import { expect, it } from 'vitest';
 import { mapScope } from '../app/utils/map-scope';
+import { boundedMapLevels } from '../app/utils/map-levels';
 import { lintMapParents } from '../server/lib/map-core';
 import { currentEvidenceClaims, type MapChange } from '../server/lib/maps';
+
+it.each([13, 14, 170])('bounds every sibling list, preserving %i original nodes', (count) => {
+  const source = Array.from({ length: count }, (_, index): { id: string; parent?: string | undefined } => ({ id: `node-${index}` }));
+  const result = boundedMapLevels(source, (id, _title, parent) => ({ id, parent }));
+  for (const parent of [undefined, ...result.map(node => node.id)]) {
+    expect(result.filter(node => node.parent === parent).length).toBeLessThanOrEqual(13);
+  }
+  expect(result.slice(0, count).map(node => node.id)).toEqual(source.map(node => node.id));
+  if (count === 13) expect(result).toEqual(source);
+});
 
 it('limits depth to descendants of the open group', () => {
   const nodes = [

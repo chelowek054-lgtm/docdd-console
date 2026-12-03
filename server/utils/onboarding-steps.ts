@@ -26,7 +26,7 @@ export function registerStep(id: StepId, handler: StepHandler): void {
   handlers.set(id, handler);
 }
 
-export interface RunOutcome {
+interface RunOutcome {
   ran: StepResult[];
   /** Шаги без обработчика или не для приложения: человеку или модели. */
   left: { step: StepId; via: string; to: string }[];

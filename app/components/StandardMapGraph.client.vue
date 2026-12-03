@@ -10,6 +10,7 @@ import { isolatedMapNodes, standardFor } from '~~/server/lib/map-core';
 import { flowNode, layoutWithElk, type FlowCapability, type FlowNode, type FlowRelation } from '~/utils/map-flow';
 import { compactMapFrame, filterMapRelations, frameCollision, frameEndpoint, frameMembers, mapFrames, mapLinePorts, mapLinkAppearance, mapSvg, relationLevel, seedGroupedMapLayout, simpleMapLines, spaceMapGroups } from '~/utils/map-presentation';
 import { mapScope } from '~/utils/map-scope';
+import { boundedMapLevels } from '~/utils/map-levels';
 import { MAP_SHAPES } from '~/utils/map-shapes';
 import { restoreMapPositions, type MapPositions } from '~/utils/map-layout-restore';
 
@@ -18,11 +19,12 @@ const props = defineProps<{
   nodes: FlowCapability[];
   edges: FlowRelation[];
   projected?: boolean;
+  inspectLines?: boolean;
   viewId?: string;
   mapId?: string;
   frameTitle?: string;
   frameHierarchy?: { id: string; title: string; parent?: string; external?: boolean }[];
-  indicators?: Record<string, { children?: number; incoming?: number; outgoing?: number; muted?: boolean }>;
+  indicators?: Record<string, { children?: number; incoming?: number; outgoing?: number; muted?: boolean; expandable?: boolean }>;
 }>();
 const emit = defineEmits<{
   select: [id: string];
@@ -79,9 +81,11 @@ const shapes = computed(() => new Map(standard.value.nodeKinds.map((kind) => [ki
 const route = useRoute();
 const router = useRouter();
 const groupKey = computed(() => 'group-' + props.template);
+const browseNodes = computed(() => props.projected ? props.nodes : boundedMapLevels(props.nodes,
+  (id, title, parent) => ({ id, title, kind: 'group', ...(parent ? { parent } : {}) })));
 const open = computed(() => {
   const id = route.query[groupKey.value];
-  return typeof id === 'string' && props.nodes.some((node) => node.id === id) ? id : undefined;
+  return typeof id === 'string' && browseNodes.value.some((node) => node.id === id) ? id : undefined;
 });
 const depth = ref(1);
 const legacyStorageKey = computed(() => JSON.stringify(['docdd-map-layout', route.params.id, props.viewId ?? props.template, open.value, scope.value.level]));
@@ -123,7 +127,7 @@ function restoreViewport() {
   else void fitView({ padding: 0.2, minZoom: 0.32 });
 }
 const indicators = computed(() => props.projected ? props.indicators ?? {} : Object.fromEntries(scope.value.groups));
-const scope = computed(() => mapScope(props.nodes, props.edges, open.value, depth.value));
+const scope = computed(() => mapScope(browseNodes.value, props.edges, open.value, depth.value));
 const trail = computed(() => scope.value.path.map((node) => ({ id: node.id, title: node.title ?? node.id })));
 const orphanCount = computed(() => props.projected ? 0 : isolatedMapNodes(props.nodes, props.edges).size);
 const selectedNode = ref<string>();
@@ -153,7 +157,7 @@ function pickNode(id: string) {
 }
 function pickEdge(edge: { id: string }) {
   const line = lines.value.find((item) => item.id === edge.id);
-  if (props.projected && line?.members.length === 1) {
+  if (props.projected && !props.inspectLines && line?.members.length === 1) {
     const member = line.members[0]!;
     return emit('relation', member.from, member.to, member.type);
   }
@@ -163,6 +167,13 @@ function pickEdge(edge: { id: string }) {
 function openNode(id: string) {
   if (props.projected) emit('open', id);
   else if (scope.value.groups.has(id)) enter(id);
+}
+function canOpenNode(id: string) {
+  return props.projected ? props.indicators?.[id]?.expandable === true : scope.value.groups.has(id);
+}
+function activateNode(id: string) {
+  if (canOpenNode(id)) openNode(id);
+  else pickNode(id);
 }
 const visibleNodes = computed(() => props.projected ? props.nodes : scope.value.nodes);
 const relations = computed(() => props.projected
@@ -211,7 +222,7 @@ const graph = computed(() => {
 const placed = shallowRef<FlowNode[]>([]);
 const frameNodes = computed(() => {
   if (props.frameHierarchy) return props.frameHierarchy;
-  if (!props.frameTitle) return props.nodes.map((node) => {
+  if (!props.frameTitle) return browseNodes.value.map((node) => {
     if (node.id !== open.value) return node;
     const root = { ...node };
     delete root.parent;
@@ -414,8 +425,8 @@ watch([graph, resetVersion, storageKey, sharedPositions], async ([value], _, onC
       </aside>
       <VueFlow v-if="placed.length"
         :id="flowId" :nodes="canvasNodes" :edges="edges" :nodes-connectable="false" :nodes-draggable="true" :elements-selectable="false"
-        @node-click="pickNode($event.node.id)" @edge-click="pickEdge($event.edge)"
-        @node-double-click="openNode($event.node.id)" @pane-click="clearSelection(); emit('clear')"
+        @node-click="activateNode($event.node.id)" @edge-click="pickEdge($event.edge)"
+        @pane-click="clearSelection(); emit('clear')"
         @node-drag-stop="savePosition($event.node)"
         :delete-key-code="null" :min-zoom="0.1" @nodes-initialized="restoreViewport"
         @viewport-change-end="saveLayout({ ...readLayout(), viewport: $event })"
@@ -447,8 +458,8 @@ watch([graph, resetVersion, storageKey, sharedPositions], async ([value], _, onC
         <template #node-map="{ data, id }">
           <div class="relative flex h-[84px] w-[240px] flex-col justify-center px-7 text-left"
             role="button" tabindex="0" :aria-label="data.title"
-            :class="{ 'pt-5': shapes.get(data.kind) === 'person', 'opacity-60': scope.outside.has(id) || props.indicators?.[id]?.muted }"
-            @keydown.enter.stop.prevent="pickNode(id)" @keydown.space.stop.prevent="pickNode(id)">
+            :class="{ 'cursor-zoom-in': canOpenNode(id), 'cursor-pointer': !canOpenNode(id), 'pt-5': shapes.get(data.kind) === 'person', 'opacity-60': scope.outside.has(id) || props.indicators?.[id]?.muted }"
+            @keydown.enter.stop.prevent="activateNode(id)" @keydown.space.stop.prevent="activateNode(id)">
             <svg viewBox="0 0 100 60" preserveAspectRatio="none" aria-hidden="true" class="pointer-events-none absolute inset-0 -z-10 size-full overflow-visible">
               <path :d="MAP_SHAPES[shapes.get(data.kind) ?? 'rounded']" fill="var(--ui-bg)" :stroke="data.color" stroke-width="2" vector-effect="non-scaling-stroke" />
             </svg>

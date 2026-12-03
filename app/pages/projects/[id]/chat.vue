@@ -28,8 +28,8 @@ const titles = computed(() => Object.fromEntries(records.value.map((record) => [
 const { me } = useMe(projectId);
 const chats = useProjectChats<Turn>(projectId);
 const { active, summaries, error: chatError, loading } = chats;
-interface ChatModel { id: string; label: string; kind: 'chat' | 'agent'; model?: string }
-const { data: modelCatalog, pending: modelsLoading, error: modelsError, refresh: refreshModels } = useLazyFetch<{ models: ChatModel[]; defaultId?: string }>(
+interface ChatModel { id: string; label: string; kind: 'chat' | 'agent'; model?: string; orchestrator?: boolean; executor?: boolean }
+const { data: modelCatalog, pending: modelsLoading, error: modelsError, refresh: refreshModels } = useLazyFetch<{ models: ChatModel[]; orchestrators?: ChatModel[]; defaultId?: string }>(
   () => `${base.value}/chat/models`, { server: false }
 );
 const modelOpen = ref(false);
@@ -58,6 +58,7 @@ async function chooseModel(id: string) {
   if (!chat || refreshingModels.value || Object.values(checks.value).includes('checking')) return;
   if (!await checkModel(id) || active.value?.id !== chat.id) return;
   chat.providerId = id;
+  delete chat.orchestratorId;
   void chats.persist(chat);
 }
 
@@ -249,6 +250,7 @@ async function send(retry?: Turn) {
   const question = (retry?.question ?? input.value).trim();
   const chat = active.value;
   if (!question || busy.value || !chat || chat.archived) return;
+  if (chat.orchestratorId) { openModels(); return; }
   if (!retry && mode.value === 'ask' && /^(?:давай\s+)?(?:начинай|начни|возьми|бер[её]м|запусти|сделаем|реализуй)(?=\s|[.!?,:]|$)/iu.test(question)) {
     const id = question.match(/\bT-\d+\b/i)?.[0]?.toUpperCase();
     const important = /сам[а-яё]*\s+важн|приоритетн/iu.test(question);
@@ -523,7 +525,7 @@ async function send(retry?: Turn) {
           <USelect v-if="mode === 'map'" v-model="map" size="xs" :disabled="busy"
             :items="maps.map((value) => ({ value, label: t(`chat.map.${value}`) }))" :aria-label="t('chat.mode.map')" />
           <UButton type="button" size="xs" variant="ghost" color="neutral" trailing-icon="i-lucide-chevron-down" class="ml-auto min-w-0 max-w-52" :disabled="busy" @click="openModels">
-            <span class="truncate">{{ selectedModel ? modelLabel(selectedModel) : t('chat.pickModel') }}</span>
+            <span class="truncate">{{ selectedModel && !active?.orchestratorId ? modelLabel(selectedModel) : t('chat.pickModel') }}</span>
           </UButton>
           <div class="flex shrink-0 items-center gap-2">
           <UButton v-if="preparing" type="button" variant="soft" color="neutral" @click="stop">{{ t('chat.stop') }}</UButton>
@@ -543,17 +545,19 @@ async function send(retry?: Turn) {
           <ul class="max-h-64 space-y-1 overflow-auto">
             <li v-for="model in modelChoices" :key="model.id">
               <UButton variant="ghost" color="neutral" class="w-full justify-start" :disabled="refreshingModels || Object.values(checks).includes('checking')" @click="chooseModel(model.id)">
-                <span class="min-w-0 flex-1 break-all text-left">{{ modelLabel(model) }}</span>
-                <UBadge color="neutral" variant="soft">{{ model.kind === 'agent' ? 'CLI' : 'API' }}</UBadge>
+                <span class="min-w-0 flex-1 text-left">
+                  <span class="block break-all">{{ modelLabel(model) }}</span>
+                  <span class="block text-xs text-muted">{{ model.kind === 'agent' ? 'CLI' : 'API' }}</span>
+                </span>
                 <UIcon v-if="checks[model.id] === 'checking'" name="i-lucide-loader-circle" class="animate-spin" :aria-label="t('chat.modelChecking')" />
                 <UIcon v-else-if="checks[model.id] === 'ok'" name="i-lucide-circle-check" class="text-success" :aria-label="t('chat.modelWorking')" />
                 <UIcon v-else-if="checks[model.id] === 'failed'" name="i-lucide-circle-x" class="text-error" :aria-label="t('chat.modelFailed')" />
-                <UIcon v-if="model.id === selectedModel?.id" name="i-lucide-check" :aria-label="t('chat.modelChosen')" />
+                <span v-if="model.id === selectedModel?.id && !active?.orchestratorId" class="text-sm text-success">{{ t('chat.modelChosen') }}</span>
               </UButton>
             </li>
           </ul>
           <div class="flex flex-wrap gap-2">
-            <UButton variant="soft" icon="i-lucide-settings" @click="modelOpen = false; modelSettingsOpen = true">{{ t('chat.modelSettings') }}</UButton>
+            <UButton variant="soft" icon="i-lucide-settings" @click="modelOpen = false; modelSettingsOpen = true">{{ t('chat.configureOrchestration') }}</UButton>
             <UButton variant="ghost" color="neutral" :disabled="modelsLoading || refreshingModels || Object.values(checks).includes('checking')" @click="updateModels()">
               <UIcon name="i-lucide-refresh-cw" class="size-4" :class="{ 'motion-safe:animate-[spin_1.8s_linear_infinite]': refreshingModels }" />
               {{ t('chat.refreshModels') }}
@@ -566,7 +570,7 @@ async function send(retry?: Turn) {
     <UModal v-model:open="modelSettingsOpen" :title="t('chat.modelSettings')" :ui="{ content: 'sm:max-w-4xl' }"
       @update:open="(open) => { if (!open) { checks = {}; modelNotice = ''; openModels(); } }">
       <template #body>
-        <ModelSettings v-if="modelSettingsOpen" embedded />
+        <ModelSettings v-if="modelSettingsOpen" embedded initial-section="orchestration" />
       </template>
     </UModal>
     <USlideover v-model:open="contextOpen" side="right" :title="t('chat.sidebar')" :description="t('chat.sidebarHint')">

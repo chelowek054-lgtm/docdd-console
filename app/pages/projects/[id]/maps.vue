@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { boundedMapLevels } from '~/utils/map-levels';
 import type { ApiFailure } from '~/composables/useProjectIndex';
 import type { ArchViolationView, FunctionalMode, MapSelection, MermaidEdge } from '~/utils/map-mermaid';
 import { capabilityViews } from '~/utils/functional-view'; import { partitionMapRecords } from '~~/server/lib/course';
@@ -334,7 +335,7 @@ const scopeCodemap = computed(() => {
   if (codemapMode.value !== 'group' || !grouping.value) return value.codemap;
   // Модуль, названный только в импорте, — тоже участник группы: со слоем по папке он входит в чипы слоёв наравне с описанными.
   const declared = new Map(value.codemap.modules.map((item) => [item.id, item]));
-  if (!grouping.value.byId.has(openGroupId.value)) return nestedScope(value.codemap, openGroupId.value);
+  if (isTreeGroup(openGroupId.value) || !grouping.value.byId.has(openGroupId.value)) return nestedScope(value.codemap, openGroupId.value);
   const members = grouping.value.byId.get(openGroupId.value)?.members ?? [];
   return {
     modules: members.map((member) => declared.get(member.id) ?? { id: member.id }),
@@ -785,8 +786,11 @@ function onNodeDblClick(id: string) {
   const node = current.value?.nodes?.[id];
   if (shown.value === 'codemap' && codemapMode.value === 'groups' && node?.group) enterGroup(node.group.groupId);
   else if (shown.value === 'codemap' && node && !node.ghost && isTreeGroup(node.id)) enterGroup(node.id);
-  if (shown.value === 'dataflow' && flowMode.value === 'groups' && node?.flowGroup) enterFlow(node.flowGroup);
-  if (shown.value === 'functional' && node?.capabilityGroup && !node.ghost) enterCapGroup(node.capabilityGroup);
+  if (shown.value === 'dataflow' && node?.flowGroup) {
+    if (node.expandable && node.flowGroup.type === 'code') void router.push({ query: { ...route.query, open: node.flowGroup.id, depth: '1' } });
+    else if (flowMode.value === 'groups') enterFlow(node.flowGroup);
+  }
+  if (shown.value === 'functional' && node?.capabilityGroup && !node.ghost) goCap({ open: node.capabilityGroup, depth: '1' });
 }
 /** «Открыть группу» из карточки: на потоках — группа кода, на кодовой карте — группа модулей. */
 function openGroupFromCard(groupId: string) {
@@ -950,7 +954,7 @@ function foldedDiagram(
   const used = new Set<string>();
   for (const node of nodes) {
     const id = foldId('d', node.key);
-    const ghost = ghosts.has(node.key);
+    const ghost = ghosts.has(node.key) || !inside(node.key);
     const tail = [node.expandable ? `${node.size} ${unit}` : '', ...(node.lines ?? [])]
       .filter(Boolean).map((line) => `<br/>${foldText(line)}`).join('');
     const cls = ghost ? 'fold_ghost' : node.cls;
@@ -992,7 +996,8 @@ const codemapDepth = computed<DepthOutput | null>(() => {
   const value = map.value;
   if (!value) return null;
   const base = filteredCodemap.value ?? value.codemap;
-  const tree = groupTree(value.codemap.modules, value.codemap.imports, value.codemap.groups);
+  const tree = codemapTree();
+  if (!tree) return null;
   if (!tree.nodes.length) return null;
   const groupIds = new Set(tree.nodes.map((node) => node.id));
   const defaultScope = route.query.view === 'all' ? null : { level: openGroupId.value ? 1 : 0, open: openGroupId.value || null };
@@ -1034,7 +1039,7 @@ const codemapDepth = computed<DepthOutput | null>(() => {
     })),
     [...folded.values()].map((edge) => ({ ...edge, label: t('t83.m2.import') })),
     t('t83.m2.unit.modules'),
-    { focus: foldFocus.value, inside: underFn(params.open, treeNodes) }
+    { inside: underFn(params.open, treeNodes) }
   ), { frameHierarchy: codeFrameHierarchy(treeNodes, titles, params.open) });
 });
 
@@ -1057,7 +1062,7 @@ const dataflowDepth = computed<DepthOutput | null>(() => {
   const sourceTitles = new Map(value.dataflow.sources.map((source) => [source.id, source.title ?? source.id]));
   const nodes = new Map<string, FoldNode>();
   const touch = (key: string, title: string, expandable: boolean, flows: number) => {
-    const node = nodes.get(key) ?? { key, title, size: 0, expandable };
+    const node = nodes.get(key) ?? { key, title, size: 0, expandable, ...(expandable ? { extra: { flowGroup: { type: 'code' as const, id: key.slice(2) } } } : {}) };
     node.size += flows;
     nodes.set(key, node);
   };
@@ -1078,13 +1083,13 @@ const dataflowDepth = computed<DepthOutput | null>(() => {
     })),
     t('t83.m2.unit.flows'),
     // Источники — не ветка дерева кода: призраками становятся только группы кода вне раскрытой.
-    { focus: foldFocus.value, inside: (key) => key.startsWith('s:') || codeInside(key.slice(2)) }
+    { inside: (key) => key.startsWith('s:') || codeInside(key.slice(2)) }
   );
 });
 
 const functionalDepth = computed<DepthOutput | null>(() => {
   const { capabilities: all, relations: allRelations } = functionalEffective.value;
-  if (!all.some((item) => item.parent)) return null;
+  if (all.length <= 13 && !all.some((item) => item.parent)) return null;
   const params = depthParams(new Set(all.map((item) => item.id)), capGroupId.value) ?? (route.query.capview === 'all' ? null : { level: capGroupId.value ? 1 : 0, open: capGroupId.value || null });
   if (!params) return null;
   const views = capabilityViews(all, allRelations, coverage.value);
@@ -1098,14 +1103,15 @@ const functionalDepth = computed<DepthOutput | null>(() => {
       return true;
     }
     : null;
-  const kept = filterLeaves(all, keepLeaf);
+  const kept = boundedMapLevels(filterLeaves(all, keepLeaf), (id, title, parent) => ({ id, title, parent }));
   if (kept.length === 0) return { text: '', details: {}, paths: {}, nodes: {}, edges: [], neighbors: {} };
   const hidden = new Set(hiddenKinds.value);
   const relations = allRelations.filter((relation) => !hidden.has(relation.type));
-  const open = params.open && kept.some((item) => item.id === params.open) ? params.open : null;
-  const overview = overviewAt(kept, relations, open, params.level);
+  const explicit = typeof route.query.open === 'string' ? route.query.open : params.open;
+  const open = explicit && kept.some((item) => item.id === explicit) ? explicit : null;
+  const overview = overviewAt(kept, relations, open, open ? Math.max(1, params.level) : params.level);
   const treeNodes = kept.map((item) => ({ id: item.id, parent: item.parent }));
-  const visible = (id: string) => visibleAt(id, treeNodes, open, params.level);
+  const visible = (id: string) => visibleAt(id, treeNodes, open, open ? Math.max(1, params.level) : params.level);
   const titleOf = new Map(all.map((item) => [item.id, item.title ?? item.id]));
   const byId = new Map(all.map((item) => [item.id, item]));
   const flagsUnder = new Map<string, Set<string>>();
@@ -1204,7 +1210,18 @@ function codemapTree(): ReturnType<typeof groupTree> | null {
   const cache = (codemapTree as unknown as { cache?: WeakMap<object, ReturnType<typeof groupTree>> }).cache ??= new WeakMap();
   let tree = cache.get(value);
   if (!tree) {
-    tree = groupTree(value.codemap.modules, value.codemap.imports, value.codemap.groups);
+    const raw = groupTree(value.codemap.modules, value.codemap.imports, value.codemap.groups);
+    const groups = new Set(raw.nodes.map(node => node.id));
+    const modules = new Set([...value.codemap.modules.map(node => node.id), ...value.codemap.imports.flatMap(edge => [edge.from, edge.to])]);
+    type BrowseNode = (typeof raw.nodes)[number] & { module?: true };
+    const nodes = boundedMapLevels<BrowseNode>([
+      ...raw.nodes,
+      ...[...modules].filter(id => !groups.has(id)).map(id => ({
+        id, title: id, parent: raw.groupOf(id), auto: false, members: [], module: true as const
+      }))
+    ], (id, title, parent) => ({ id, title, parent, auto: true, members: [] }));
+    const parents = new Map(nodes.filter(node => node.module).map(node => [node.id, node.parent]));
+    tree = { nodes: nodes.filter(node => !node.module), groupOf: id => parents.get(id) ?? raw.groupOf(id) };
     cache.set(value, tree);
   }
   return tree;
@@ -1225,7 +1242,7 @@ function groupFoldsChildren(): boolean {
 /** В адресе — вложенная объявленная группа (у верхней свой путь через `grouping`). */
 function nestedGroupAsked(): boolean {
   const asked = String(route.query['group'] ?? '');
-  return !!codemapTree()?.nodes.some((node) => node.id === asked && node.parent);
+  return !!codemapTree()?.nodes.some((node) => node.id === asked);
 }
 const isTreeGroup = (id: string) => !!codemapTree()?.nodes.some((node) => node.id === id);
 /** Модули вложенной группы на любой глубине и импорты между ними. */

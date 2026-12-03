@@ -7,6 +7,7 @@ import { syncProviders } from '../../../../utils/llm-providers';
 import { loadLlmSettings } from '../../../../utils/llm-settings';
 import { findProject } from '../../../../utils/projects';
 import { verifiedChatModels } from '../../../../lib/project-chat/models';
+import { orchestrationSettings } from '../../../../lib/orchestration';
 
 export default defineEventHandler(async (event) => {
   const project = await findProject(getRouterParam(event, 'id') ?? '');
@@ -16,12 +17,19 @@ export default defineEventHandler(async (event) => {
   const settings = await loadLlmSettings();
   const configured = new Map(settings.providers.map((item) => [item.id, item]));
   const route = parseRoutingTable(settings.routes).ask;
+  const { orchestratorId, executors } = orchestrationSettings(settings);
+  const executorIds = new Set(executors.map((profile) => profile.providerId));
   const models = await Promise.all(listProviders().map(async (item) => ({
     id: item.id, label: item.label, kind: item.kind,
+    orchestrator: item.id === orchestratorId, executor: executorIds.has(item.id),
     available: (await item.availability()).available,
     model: (route?.providerId === item.id ? route.model : undefined) ?? configured.get(item.id)?.model
   })));
   const verified = new Set(verifiedChatModels(settings));
   const hidden = new Set(Array.isArray(settings.chatHidden) ? settings.chatHidden : []);
-  return { models: models.filter((item) => item.available && verified.has(item.id) && !hidden.has(item.id)), defaultId: route?.providerId };
+  return {
+    models: models.filter((item) => item.available && verified.has(item.id) && !hidden.has(item.id)),
+    orchestrators: models.filter((item) => item.available && item.orchestrator),
+    defaultId: route?.providerId
+  };
 });

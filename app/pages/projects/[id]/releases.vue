@@ -7,7 +7,7 @@ import { unshippedTasks } from '~~/server/lib/manager';
  * `release` из индекса; версия и окружения лежат в незнакомых полях front matter
  * (`extra`), задачи — по связи `ships`.
  */
-const route = useRoute(); const { t } = useT();
+const route = useRoute(); const { t, locale } = useT();
 const projectId = computed(() => String(route.params['id'] ?? ''));
 const { records, refresh } = useProjectIndex(projectId);
 
@@ -27,6 +27,17 @@ const title = ref('');
 const version = ref('');
 const environments = ref('');
 const taskIds = ref<string[]>([]);
+const scope = ref({ tasks: [] as string[], requirements: [] as string[], checks: [] as string[], capabilities: '' });
+const phaseId = ref<string>();
+const label = (ru: string, en: string) => locale.value === 'ru' ? ru : en;
+const scopeItems = (type: string) => records.value
+  .filter((record) => record.type === type && !['dropped', 'legacy', 'superseded', 'rejected', 'deferred'].includes(record.status))
+  .map((record) => ({ value: record.id, label: `${record.id} · ${record.title}` }));
+function addPhaseTasks() {
+  const active = new Set(scopeItems('task').map((item) => item.value));
+  const phase = phaseId.value ? byId.value.get(phaseId.value) : undefined;
+  scope.value.tasks = [...new Set([...scope.value.tasks, ...(phase?.links.covers ?? []).filter((id) => active.has(id))])];
+}
 const failure = ref('');
 const saving = ref(false);
 const doneItems = computed(() => records.value
@@ -34,12 +45,14 @@ const doneItems = computed(() => records.value
   .sort((a, b) => b.id.localeCompare(a.id))
   .map((task) => ({ label: `${task.id} · ${task.title}`, value: task.id })));
 
-/** В новый релиз по умолчанию идёт то, что готово к выпуску. */
+/** Плановый объём и фактическую поставку заполняют отдельно. */
 function startNew() {
   title.value = '';
   version.value = '';
   environments.value = '';
-  taskIds.value = ready.value.map((task) => task.id);
+  taskIds.value = [];
+  scope.value = { tasks: [], requirements: [], checks: [], capabilities: '' };
+  phaseId.value = undefined;
   failure.value = '';
   open.value = true;
 }
@@ -50,7 +63,8 @@ async function create() {
   try {
     await $fetch(`/api/projects/${projectId.value}/records`, {
       method: 'POST',
-      body: { type: 'release', title: title.value, kind: version.value, environment: environments.value, links: { ships: taskIds.value } }
+      body: { type: 'release', title: title.value, kind: version.value, environment: environments.value, links: { ships: taskIds.value },
+        scope: { ...scope.value, capabilities: scope.value.capabilities.split(/[\s,]+/).filter(Boolean) } }
     });
     open.value = false;
     await refresh();
@@ -121,6 +135,17 @@ async function create() {
             <USelectMenu v-model="taskIds" :items="doneItems" value-key="value" multiple class="w-full" />
           </UFormField>
           <p v-if="failure" class="text-sm text-error">{{ failure }}</p>
+          <fieldset class="space-y-2">
+            <legend class="font-medium">{{ label('Планируемый объём', 'Planned scope') }}</legend>
+            <div class="flex gap-2">
+              <USelect v-model="phaseId" :items="scopeItems('phase')" :placeholder="label('Фаза', 'Phase')" class="flex-1" />
+              <UButton type="button" :disabled="!phaseId" @click="addPhaseTasks">{{ label('Добавить задачи фазы', 'Add phase tasks') }}</UButton>
+            </div>
+            <UFormField :label="label('Задачи', 'Tasks')"><USelectMenu v-model="scope.tasks" :items="scopeItems('task')" value-key="value" multiple class="w-full" /></UFormField>
+            <UFormField :label="label('Дополнительные требования', 'Additional requirements')"><USelectMenu v-model="scope.requirements" :items="scopeItems('requirement')" value-key="value" multiple class="w-full" /></UFormField>
+            <UFormField :label="label('Дополнительные проверки', 'Additional checks')"><USelectMenu v-model="scope.checks" :items="scopeItems('verification')" value-key="value" multiple class="w-full" /></UFormField>
+            <UFormField :label="label('ID возможностей', 'Capability IDs')"><UInput v-model="scope.capabilities" class="w-full" /></UFormField>
+          </fieldset>
           <div class="flex justify-end gap-2">
             <UButton variant="ghost" color="neutral" @click="open = false">{{ t('rel.cancel') }}</UButton>
             <UButton type="submit" :loading="saving" :disabled="!title.trim() || !version.trim()">{{ t('rel.create') }}</UButton>

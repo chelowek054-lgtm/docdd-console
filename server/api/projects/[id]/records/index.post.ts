@@ -14,6 +14,7 @@ import { fail } from '../../../../utils/http';
 import { loadIndex } from '../../../../utils/index-service';
 import { findProject } from '../../../../utils/projects';
 import { journalNow } from '../../../../utils/record-write';
+import { releaseScope } from '../../../../lib/overview';
 
 /**
  * Создание записи из шаблона. Идентификатор выдаёт сервер — следующий
@@ -28,7 +29,7 @@ export default defineEventHandler(async (event) => {
 
   const body = await readBody<{
     type?: unknown; title?: unknown; owner?: unknown; links?: unknown; kind?: unknown; change?: unknown; body?: unknown;
-    summary?: unknown; source?: unknown; fetched?: unknown; environment?: unknown; build?: unknown;
+    summary?: unknown; source?: unknown; fetched?: unknown; environment?: unknown; build?: unknown; scope?: unknown;
   }>(event);
   const type = typeof body?.type === 'string' ? body.type : '';
   const title = typeof body?.title === 'string' ? body.title.trim() : '';
@@ -44,6 +45,14 @@ export default defineEventHandler(async (event) => {
     const root = normalizeRoot(project.root);
     const workspace = readWorkspace(root);
     const analysis = analyze({ files: workspace.files, manifest: workspace.manifest });
+    const scope = type === 'release' ? releaseScope(body?.scope) : null;
+    if (scope) {
+      const types = new Map(analysis.records.map((record) => [record.id, record.type]));
+      if (scope.tasks.some((id) => types.get(id) !== 'task') || scope.requirements.some((id) => types.get(id) !== 'requirement')
+        || scope.checks.some((id) => types.get(id) !== 'verification')) {
+        return fail(event, 400, 'scope_invalid', 'Объём содержит неизвестные записи или записи другого типа');
+      }
+    }
 
     const recordType: RecordType = type;
     const recordId = nextId(recordType, analysis.records.map((record) => record.id));
@@ -58,6 +67,7 @@ export default defineEventHandler(async (event) => {
       id: recordId,
       type: recordType,
       title,
+      ...(scope ? { releaseScope: scope } : {}),
       today: journalNow(root),
       ...(typeof body?.owner === 'string' && body.owner ? { owner: body.owner } : {}),
       ...(typeof body?.kind === 'string' && body.kind ? { kind: body.kind } : {}),

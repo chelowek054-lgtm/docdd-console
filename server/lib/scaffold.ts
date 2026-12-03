@@ -83,6 +83,7 @@ export interface TemplateInput {
   links?: Partial<Record<LinkKind, string[]>>;
   /** Вид проверки: схема требует его у записей типа `verification`; у справки — вид (`component`, `api`, `technique`, `data`). */
   kind?: string; environment?: string; build?: string; /* у дефекта `kind` — серьёзность (R-0063) */
+  releaseScope?: { tasks: string[]; requirements: string[]; checks: string[]; capabilities: string[] };
   /** Только у справки: одна строка — что решает; она попадает в индекс (docs/13-reference.md). */
   summary?: string;
   /** Только у справки: откуда взято. */
@@ -198,7 +199,7 @@ export function recordTemplate(input: TemplateInput, eol = '\n'): string {
   lines.push(`created: ${day}`, `updated: ${day}`);
   if (input.type === 'map' && input.intent) lines.push('intent: true');
   if (input.type === 'verification') lines.push(`kind: ${yamlSafe(input.kind ?? 'manual')}`);
-  if (input.type === 'release') { lines.push(`version: ${yamlSafe(input.kind ?? '')}`); if (input.environment) lines.push(`environments: [${input.environment.split(',').map((e) => yamlSafe(e.trim())).filter(Boolean).join(', ')}]`); }
+  if (input.type === 'release') { lines.push(`version: ${yamlSafe(input.kind ?? '')}`); if (input.environment) lines.push(`environments: [${input.environment.split(',').map((e) => yamlSafe(e.trim())).filter(Boolean).join(', ')}]`); if (input.releaseScope) lines.push(`scope: ${JSON.stringify(input.releaseScope)}`); }
   if (input.type === 'defect') {
     lines.push(`severity: ${yamlSafe(input.kind ?? 'major')}`);
     if (input.environment) lines.push(`environment: ${yamlSafe(input.environment)}`);

@@ -1,9 +1,9 @@
 import { execFile, execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 
 import { WORKTREE_DIR } from '../lib/branch';
-import { normalizeRoot } from '../lib/paths';
+import { normalizeRoot, resolveInside } from '../lib/paths';
 import { gitignoreWithDocdd } from '../lib/scaffold';
 
 /**
@@ -86,17 +86,28 @@ export async function ensureWorktree(
   relativePath: string,
   base: string
 ): Promise<GitResult> {
-  const absolute = join(normalizeRoot(root), relativePath);
+  const absolute = resolveInside(root, relativePath);
   if (existsSync(absolute)) {
-    // Дерево могло остаться от прошлой починки и с тех пор отстать от базовой
-    // ветки — в проекте появились новые коммиты, которых оно не увидит (так и
-    // вышло на InteractMed: файлы давно в git, а рабочее дерево починки —
-    // недельной давности). Подтягиваем, только если дерево чистое: если там
-    // лежит неразобранная прошлая правка, трогать нечего, разбирается человек.
-    if (await isClean(absolute)) {
-      await git(absolute, ['merge', '--ff-only', base]);
+    const [top, activeBranch, projectCommon, worktreeCommon, baseCommit] = await Promise.all([
+      git(absolute, ['rev-parse', '--show-toplevel']),
+      currentBranch(absolute),
+      git(root, ['rev-parse', '--path-format=absolute', '--git-common-dir']),
+      git(absolute, ['rev-parse', '--path-format=absolute', '--git-common-dir']),
+      git(root, ['rev-parse', '--verify', `refs/heads/${base}`])
+    ]);
+    if (!top.ok || relative(absolute, top.stdout.trim()) !== '' || activeBranch !== branch ||
+        !projectCommon.ok || !worktreeCommon.ok || relative(projectCommon.stdout.trim(), worktreeCommon.stdout.trim()) !== '') {
+      return { ok: false, stdout: '', stderr: 'Каталог не является рабочим деревом нужной ветки этого проекта.', code: 1 };
     }
-    return { ok: true, stdout: 'рабочее дерево уже есть', stderr: '', code: 0 };
+    if (!baseCommit.ok) return baseCommit;
+    const sha = baseCommit.stdout.trim();
+    if ((await git(absolute, ['merge-base', '--is-ancestor', sha, 'HEAD'])).ok) {
+      return { ok: true, stdout: 'рабочее дерево уже есть', stderr: '', code: 0 };
+    }
+    if (!await isClean(absolute)) {
+      return { ok: false, stdout: '', stderr: 'База изменилась, а в рабочем дереве есть правки. Сначала разберите их.', code: 1 };
+    }
+    return git(absolute, ['merge', '--ff-only', sha]);
   }
 
   // Прибираем записи о деревьях, каталогов которых больше нет. Существующие
