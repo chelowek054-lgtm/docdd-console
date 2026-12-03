@@ -15,6 +15,43 @@ export interface ChecksOverview extends Share {
   manual: { passed: number; failed: number; total: number };
   failed: number;
   neverRun: number;
+  outcomes: Record<'passed' | 'failed' | 'blocked' | 'skipped' | 'neverRun', IndexRecord[]>;
+}
+
+export interface ReleaseScope {
+  tasks: string[];
+  requirements: string[];
+  checks: string[];
+  capabilities: string[];
+}
+
+export function releaseScope(value: unknown): ReleaseScope | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>;
+  const ids = (key: string) => Array.isArray(raw[key]) ? [...new Set(list(raw[key]))] : [];
+  return { tasks: ids('tasks'), requirements: ids('requirements'), checks: ids('checks'), capabilities: ids('capabilities') };
+}
+
+const active = (record: IndexRecord) => !RETIRED_STATUSES.has(record.status) && record.status !== 'deferred';
+
+export function overviewCapabilities<T extends {
+  id: string; parent?: string; kind?: string; status?: string; priority?: string; horizon?: string; declaredBy?: string;
+}>(nodes: readonly T[], scope?: ReleaseScope, tasks: readonly IndexRecord[] = []) {
+  const parents = new Set(nodes.flatMap((node) => node.parent ? [node.parent] : []));
+  const leaves = nodes.filter((node) => (!node.kind || node.kind === 'capability') && !parents.has(node.id) && node.priority !== 'wont');
+  const explicit = new Set(scope?.capabilities ?? []);
+  const perMap = new Map<string, number>();
+  for (const leaf of leaves) if (leaf.declaredBy) perMap.set(leaf.declaredBy, (perMap.get(leaf.declaredBy) ?? 0) + 1);
+  const affected = new Set(tasks.flatMap((task) => task.links.affects ?? []));
+  const items = leaves.filter((leaf) => scope
+    ? explicit.has(leaf.id) || !!leaf.declaredBy && affected.has(leaf.declaredBy) && perMap.get(leaf.declaredBy) === 1
+    : leaf.horizon !== 'next' && leaf.horizon !== 'later');
+  const ambiguousMaps = [...affected].filter((id) => (perMap.get(id) ?? 0) > 1
+    && !leaves.some((leaf) => leaf.declaredBy === id && explicit.has(leaf.id)));
+  const count = (status: string) => items.filter((item) => item.status === status).length;
+  const implemented = count('implemented');
+  const partial = count('partial');
+  return { ...share(implemented, items.length), items, ambiguousMaps, implemented, partial, notImplemented: items.length - implemented - partial };
 }
 
 export type PhaseStage = 'prod' | 'stage' | 'review' | 'development' | 'not_started' | 'closed';
@@ -45,6 +82,7 @@ export interface Overview {
   requirements: RequirementsOverview;
   tasks: Share & { byStatus: Record<string, number> };
   checks: ChecksOverview;
+  included: { requirements: IndexRecord[]; tasks: IndexRecord[] };
   phases: PhaseRow[];
   releases: ReleaseRow[];
   lastAutoRun: RunRow | null;
@@ -56,7 +94,7 @@ export interface Overview {
 const TASK_STATUSES = ['backlog', 'ready', 'in_progress', 'in_review', 'done', 'dropped', 'legacy'] as const;
 
 function share(done: number, total: number): Share {
-  return { done, total, percent: total ? Math.round((done / total) * 100) : 0 };
+  return { done, total, percent: total ? Math.min(done === total ? 100 : 99, Math.round((done / total) * 100)) : 0 };
 }
 
 function list(value: unknown): string[] {
@@ -76,19 +114,27 @@ export function buildOverview(
   records: readonly IndexRecord[],
   results: Readonly<Record<string, VerificationOutcome>>,
   issues: readonly IssueDto[],
-  now: Date = new Date()
+  now: Date = new Date(),
+  scope?: ReleaseScope
 ): Overview {
   const byId = new Map(records.map((record) => [record.id, record]));
-  const tasks = records.filter((record) => record.type === 'task' && record.status !== 'dropped' && record.status !== 'legacy' && record.status !== 'deferred');
-  const checks = records.filter((record) => record.type === 'verification' && !RETIRED_STATUSES.has(record.status));
-  const requirements = records.filter((record) => record.type === 'requirement' && record.status !== 'rejected' && record.status !== 'superseded');
+  const tasks = records.filter((record) => record.type === 'task' && active(record) && (!scope || scope.tasks.includes(record.id)));
+  const requirementIds = new Set([...(scope?.requirements ?? []), ...tasks.flatMap((task) => task.links.implements ?? [])]);
+  const requirements = records.filter((record) => record.type === 'requirement' && active(record) && (!scope || requirementIds.has(record.id)));
+  const covered = [...tasks, ...requirements];
+  const coveredIds = new Set(covered.map((record) => record.id));
+  const checkIds = new Set([...(scope?.checks ?? []), ...covered.flatMap((record) => record.links.verified_by ?? [])]);
+  const checks = records.filter((record) => record.type === 'verification' && active(record)
+    && (!scope || checkIds.has(record.id) || record.links.verifies?.some((id) => coveredIds.has(id))));
+  const includedChecks = new Set(checks.map((check) => check.id));
   const releases = records.filter((record) => record.type === 'release');
 
   // Проверки требования объявляют с любой стороны: verified_by у требования или verifies у проверки.
   const checksOf = (requirementId: string) => {
-    const ids = new Set(byId.get(requirementId)?.links.verified_by ?? []);
-    for (const check of checks) if ((check.links.verifies ?? []).includes(requirementId)) ids.add(check.id);
-    return [...ids].filter((id) => byId.has(id));
+    const linked = [requirementId, ...tasksOf(requirementId).map((task) => task.id)];
+    const ids = new Set(linked.flatMap((id) => byId.get(id)?.links.verified_by ?? []));
+    for (const check of checks) if (check.links.verifies?.some((id) => linked.includes(id))) ids.add(check.id);
+    return [...ids].filter((id) => includedChecks.has(id));
   };
   const tasksOf = (requirementId: string) => tasks.filter((task) => (task.links.implements ?? []).includes(requirementId));
 
@@ -109,15 +155,17 @@ export function buildOverview(
   }
 
   const byStatus = Object.fromEntries(TASK_STATUSES.map((status) => [status, 0])) as Record<string, number>;
-  for (const task of records.filter((record) => record.type === 'task')) byStatus[task.status] = (byStatus[task.status] ?? 0) + 1;
+  for (const task of tasks) byStatus[task.status] = (byStatus[task.status] ?? 0) + 1;
 
   const auto = { passed: 0, failed: 0, total: 0 };
   const manual = { passed: 0, failed: 0, total: 0 };
   let passed = 0;
   let failed = 0;
   let neverRun = 0;
+  const outcomes: ChecksOverview['outcomes'] = { passed: [], failed: [], blocked: [], skipped: [], neverRun: [] };
   for (const check of checks) {
     const outcome = results[check.id];
+    outcomes[outcome?.state ?? 'neverRun'].push(check);
     if (!outcome) { neverRun += 1; continue; }
     const bucket = isManual(outcome) ? manual : auto;
     bucket.total += 1;
@@ -195,7 +243,8 @@ export function buildOverview(
   return {
     requirements: { ...share(implemented, requirements.length), inWork, noTasks },
     tasks: { ...share(tasks.filter((task) => task.status === 'done').length, tasks.length), byStatus },
-    checks: { ...share(passed, checks.length), auto, manual, failed, neverRun },
+    checks: { ...share(passed, checks.length), auto, manual, failed, neverRun, outcomes },
+    included: { requirements, tasks },
     phases,
     releases: releases
       .map((release) => ({ id: release.id, version: String(release.extra['version'] ?? release.title), environments: list(release.extra['environments']), tasks: (release.links.ships ?? []).length, updated: release.updated }))

@@ -155,6 +155,7 @@ export interface FunctionalLegend {
 }
 
 export interface MermaidOutput {
+  functionalLines?: import('./map-flow').FlowRelation[];
   text: string;
   frameHierarchy?: { id: string; title: string; parent?: string; external?: boolean }[];
   /** Только у графа состояния функциональной карты. */
@@ -862,6 +863,8 @@ export interface FunctionalGraphOptions {
   onlyRisks?: boolean | undefined;
   /** Рисовать легенду рамкой внутри текста диаграммы; `false` — только данные в `legend` (так делает экран). */
   legendInside?: boolean | undefined;
+  /** Custom map relations may terminate at a parent node. */
+  connectParents?: boolean;
   /** Выбранная возможность: соседи из других групп «призраками» и влияние. */
   selected?: string | null | undefined;
   impact?: boolean | undefined;
@@ -1108,6 +1111,11 @@ export function functionalMermaid(
       leaf(item, pad, kids.length > 0);
       return;
     }
+    if (options.connectParents) {
+      leaf(item, pad);
+      for (const kid of kids) render(kid, depth + 1);
+      return;
+    }
     placed.add(item.id);
     const progress = views.get(item.id)?.progress;
     const score = progress ? ` · ${progress.implemented} из ${progress.total}` : '';
@@ -1170,7 +1178,10 @@ export function functionalMermaid(
       }
     }
   }
-  const { drawn } = drawableRelations(Number.isFinite(depthLimit) ? liftRelations(relations, visibleAs) : relations, capabilities);
+  const visibleRelations = Number.isFinite(depthLimit) ? liftRelations(relations, visibleAs) : relations;
+  const drawn = options.connectParents
+    ? visibleRelations.filter((edge) => leafNodes.has(edge.from) && leafNodes.has(edge.to))
+    : drawableRelations(visibleRelations, capabilities).drawn;
   const waiting = new Set(drawn.filter((relation) => (views.get(relation.from)?.waiting ?? []).includes(relation.to)));
   const drawnLinks: DrawnLink[] = drawn.map((relation) => {
     const cyclic = relation.type === 'depends' && views.get(relation.from)?.inCycle && views.get(relation.to)?.inCycle;
@@ -1249,6 +1260,7 @@ export function functionalMermaid(
     paths: {},
     nodes,
     edges: [],
+    ...(options.connectParents ? { functionalLines: everyLink.map(({ from, to, type, summary }) => ({ from, to, type, filterType: 'relation', summary: summary || type })) } : {}),
     neighbors: neighborsOf(everyLink.map((link) => ({ from: link.from, to: link.to })))
   };
 }
@@ -1351,7 +1363,7 @@ function functionalOverview(
     .map((key) => ({ key, cls: nodeId('st', key), label: IMPL_LABEL[key], count: classCount.get(key) as number }));
   if (inside) lines.push(...functionalLegend(entries, kindCount, { waits, cycles }, edges.length));
 
-  return { text: lines.join(LF), legend: legendOf(entries, kindCount, { waits, cycles }), details, paths: {}, nodes, edges: [], neighbors: neighborsOf(edges.map((edge) => ({ from: node(edge.from), to: node(edge.to) }))) };
+  return { text: lines.join(LF), legend: legendOf(entries, kindCount, { waits, cycles }), details, paths: {}, nodes, edges: [], functionalLines: edges.map((edge) => ({ from: node(edge.from), to: node(edge.to), type: edge.type, filterType: 'relation', count: edge.count })), neighbors: neighborsOf(edges.map((edge) => ({ from: node(edge.from), to: node(edge.to) }))) };
 }
 
 const KIND_NAME: Record<string, string> = {

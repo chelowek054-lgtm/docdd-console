@@ -19,6 +19,7 @@ export default defineEventHandler(async (event) => {
     record: typeof body.record === 'string' ? body.record.slice(0, 100) : '',
     phase: typeof body.phase === 'string' ? body.phase.slice(0, 100) : '',
     ...(typeof body.providerId === 'string' && /^[\w:.-]{1,100}$/.test(body.providerId) ? { providerId: body.providerId } : {}),
+    ...(typeof body.orchestratorId === 'string' && /^[\w:.-]{1,100}$/.test(body.orchestratorId) ? { orchestratorId: body.orchestratorId } : {}),
     revision: body.revision!, turns: body.turns
   });
   return saved ?? fail(event, 409, 'chat_changed', 'Чат изменён в другой вкладке. Обновите страницу.');

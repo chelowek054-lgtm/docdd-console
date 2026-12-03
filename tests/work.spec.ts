@@ -116,6 +116,14 @@ describe('работа над задачей', () => {
     expect(changes.diff).toContain('value = 2');
   }, 60_000);
 
+  it('отклоняет повторный запуск из обычного каталога вместо рабочего дерева', async () => {
+    const relative = '.docdd/worktrees/T-0998';
+    mkdirSync(join(root, relative), { recursive: true });
+    const result = await ensureWorktree(root, branchName('T-0998', 'Другой каталог'), relative, 'main');
+    expect(result.ok).toBe(false);
+    expect(await currentBranch(root)).toBe('main');
+  });
+
   it('принимает дифф: коммит в ветку и слияние перемоткой', async () => {
     const { index } = buildIndex(root);
     const task = index.records.find((item) => item.id === 'T-0001');
@@ -223,4 +231,20 @@ describe('осиротевшая запись о рабочем дереве', (
     expect(again.ok, again.stderr).toBe(true);
     expect(existsSync(worktreeRoot(root, 'T-0002'))).toBe(true);
   }, 60_000);
+});
+
+describe('обновление базы рабочего дерева', () => {
+  it('сохраняет незакоммиченные правки и останавливает запуск после сдвига базы', async () => {
+    const relative = '.docdd/worktrees/T-0999';
+    const branch = branchName('T-0999', 'Проверка базы');
+    expect((await ensureWorktree(root, branch, relative, 'main')).ok).toBe(true);
+    const tree = join(root, relative);
+    writeFileSync(join(tree, 'src', 'main.ts'), 'export const draft = 1;' + LF, 'utf8');
+    const before = run(tree, ['status', '--porcelain']);
+    run(root, ['commit', '--allow-empty', '-m', 'Новая база']);
+    const stale = await ensureWorktree(root, branch, relative, 'main');
+    expect(stale.ok).toBe(false);
+    expect(run(tree, ['status', '--porcelain'])).toBe(before);
+    expect(await currentBranch(tree)).toBe(branch);
+  });
 });

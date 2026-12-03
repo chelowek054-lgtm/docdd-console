@@ -2,6 +2,8 @@ import { fileURLToPath } from 'node:url';
 
 export default defineNuxtConfig({
   compatibilityDate: '2026-08-30',
+  // DevTools imports the removed default export of the patched simple-git.
+  devtools: { enabled: false },
   modules: ['@nuxt/ui', '@pinia/nuxt'],
 
   // Приложение локальное и работает без сети. @nuxt/fonts при старте ходит за

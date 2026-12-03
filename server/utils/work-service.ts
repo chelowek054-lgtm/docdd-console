@@ -137,10 +137,10 @@ export async function handover(
   const resume = sessionOf(normalized, record.id);
   const answer = await askRouted('task', { projectId: normalized, user: options.actor ?? 'local', taskId: record.id, ...(options.agent?.model ? { model: options.agent.model } : {}) }, prompt, {
     cwd: worktreeRoot(normalized, record.id),
-    // Работа над задачей — это правки, тесты и сборка, и всё это в своём
-    // рабочем дереве. Результат человек читает диффом.
-    access: options.agent?.access ?? options.access ?? 'full',
-    ...(options.access === 'edits' ? { scopeWorkspace: true } : {}),
+    // Права профиля могут сузить доступ. Запуск задач пока ограничен правкой.
+    // Команды проверки будут запускаться отдельно в изолированной среде.
+    access: options.agent?.access === 'full' ? 'edits' : options.agent?.access ?? 'edits',
+    scopeWorkspace: true,
     ...(resume ? { resume } : {}),
     ...(options.signal ? { signal: options.signal } : {}),
     ...(options.onEvent ? { onEvent: options.onEvent } : {})

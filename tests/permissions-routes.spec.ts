@@ -22,6 +22,7 @@ const EXPECTED: Record<string, Action> = {
   'POST /api/llm/ask': 'model',
   // Новые маршруты волны 2: право выбрано сознательно. alert — вебхук Grafana, закрыт токеном, права роли ему не нужны.
   'POST /api/llm/models/check': 'model',
+  'POST /api/llm/models/orchestration-test': 'model',
   'PUT /api/llm/models': 'model',
   // Эмбеддинги поиска настраиваются как модели; индекс — производный кэш, пересобрать его вправе тот, кто правит черновики.
   'PUT /api/llm/embeddings': 'model',

@@ -14,6 +14,7 @@ paths:
   diagrams: diagrams
   maps: maps
   reference: reference
+  releases: releases
 sources:
   tests: [tests]
   shared:

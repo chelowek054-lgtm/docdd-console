@@ -8,6 +8,7 @@ import { claudeCodeProvider } from '../../../utils/llm-claude';
 import { codexProvider, geminiProvider } from '../../../utils/llm-agents';
 import { loadLlmSettings, saveLlmSettings, type LlmSettings, type ProviderSetting } from '../../../utils/llm-settings';
 import { modelRevision } from '../../../lib/project-chat/models';
+import { orchestrationSettings } from '../../../lib/orchestration';
 
 /**
  * Сохранить список провайдеров. Пришедшее без `apiKey` оставляет прежнее значение
@@ -16,7 +17,7 @@ import { modelRevision } from '../../../lib/project-chat/models';
 export default defineEventHandler(async (event) => {
   const user = (event.context as { user?: { admin?: unknown } }).user;
   if (user && user.admin !== true) return fail(event, 403, 'forbidden', 'Модели настраивает только администратор');
-  const body = (await readBody(event)) as { providers?: Array<Partial<ProviderSetting> & { hasKey?: boolean }>; agents?: unknown; routes?: unknown; verifyChat?: boolean; verifyProviderId?: unknown; chatHidden?: unknown } | null;
+  const body = (await readBody(event)) as { providers?: Array<Partial<ProviderSetting> & { hasKey?: boolean }>; agents?: unknown; routes?: unknown; verifyChat?: boolean; verifyProviderId?: unknown; chatHidden?: unknown; orchestration?: unknown } | null;
   if (!body || !Array.isArray(body.providers)) return fail(event, 400, 'bad-request', 'Ожидался список providers');
   const current = await loadLlmSettings();
   const providers: ProviderSetting[] = [];
@@ -60,6 +61,7 @@ export default defineEventHandler(async (event) => {
     }
     next.chatVerified = { ...(current.chatVerified as Record<string, unknown> | undefined), [providerId]: modelRevision(next, providerId) };
   }
+  next.orchestration = orchestrationSettings(next, body.orchestration ?? current.orchestration);
   await saveLlmSettings(next);
   await syncProviders();
   return { ok: true, ...(verification ? { verification } : {}) };

@@ -2315,7 +2315,7 @@ updated: 2026-10-24
         "evidence": {
           "path": "app/components/ProjectDashboard.vue",
           "line": 2,
-          "fragment": "import { buildOverview, type PhaseStage } from '~~/server/li"
+          "fragment": "import { buildOverview, overviewCapabilities, releaseScope, type PhaseStage }"
         }
       },
       {
@@ -3295,7 +3295,7 @@ updated: 2026-10-24
         "to": "server/lib/hierarchy.ts",
         "evidence": {
           "path": "app/pages/projects/[id]/maps.vue",
-          "line": 827,
+          "line": 831,
           "fragment": "import { ancestors, visibleAt, type Edge as HierarchyEdge, t"
         }
       },
@@ -3304,7 +3304,7 @@ updated: 2026-10-24
         "to": "server/lib/custom-maps.ts",
         "evidence": {
           "path": "app/pages/projects/[id]/maps.vue",
-          "line": 1253,
+          "line": 1270,
           "fragment": "import type { CustomMapView as CustomMapContent } from '~~/s"
         }
       },
@@ -3313,7 +3313,7 @@ updated: 2026-10-24
         "to": "server/lib/types.ts",
         "evidence": {
           "path": "app/pages/projects/[id]/maps.vue",
-          "line": 1254,
+          "line": 1271,
           "fragment": "import type { CustomMapDefinition } from '~~/server/lib/type"
         }
       },
@@ -3798,7 +3798,7 @@ updated: 2026-10-24
         "to": "GET /api/llm/models",
         "evidence": {
           "path": "app/pages/models.vue",
-          "line": 7,
+          "line": 9,
           "fragment": "const { data, refresh } = await useFetch<Loaded | { error: {"
         }
       },
@@ -3807,35 +3807,8 @@ updated: 2026-10-24
         "to": "GET /api/llm/usage",
         "evidence": {
           "path": "app/pages/models.vue",
-          "line": 25,
-          "fragment": "const { data: usage } = await useFetch<{ month: string; tota"
-        }
-      },
-      {
-        "from": "/models",
-        "to": "GET /api/projects",
-        "evidence": {
-          "path": "app/pages/models.vue",
-          "line": 26,
-          "fragment": "const { data: projectList } = await useFetch<{ projects?: Ar"
-        }
-      },
-      {
-        "from": "/models",
-        "to": "GET /api/projects/:id/llm/queue",
-        "evidence": {
-          "path": "app/pages/models.vue",
-          "line": 32,
-          "fragment": "async function loadQueue() { if (queueProject.value) jobs.va"
-        }
-      },
-      {
-        "from": "/models",
-        "to": "DELETE /api/projects/:id/llm/queue/:param",
-        "evidence": {
-          "path": "app/pages/models.vue",
-          "line": 33,
-          "fragment": "async function cancelJob(id: string) { await $fetch(`/api/pr"
+          "line": 43,
+          "fragment": "const result = await $fetch<ProjectUsage>('/api/llm/usage', { query: { projectId }"
         }
       },
       {
@@ -3843,7 +3816,7 @@ updated: 2026-10-24
         "to": "PUT /api/llm/models",
         "evidence": {
           "path": "app/pages/models.vue",
-          "line": 57,
+          "line": 73,
           "fragment": "const result = await $fetch<{ ok?: boolean; error?: { message: string }; verification?"
         }
       },
@@ -3852,7 +3825,7 @@ updated: 2026-10-24
         "to": "POST /api/llm/models/check",
         "evidence": {
           "path": "app/pages/models.vue",
-          "line": 72,
+          "line": 88,
           "fragment": "const result = await $fetch<{ ok: boolean; ms?: number; fail"
         }
       },
@@ -3951,7 +3924,7 @@ updated: 2026-10-24
         "to": "GET /api/projects/:id/records",
         "evidence": {
           "path": "app/pages/projects/[id]/releases.vue",
-          "line": 51,
+          "line": 64,
           "fragment": "await $fetch(`/api/projects/${projectId.value}/records`, {"
         }
       },

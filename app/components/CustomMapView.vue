@@ -215,6 +215,7 @@ const graph = computed(() => functionalMermaid(
     plan: { priority: planPriority.value, horizon: planHorizon.value },
     onlyRisks: onlyRisks.value,
     legendInside: false,
+    connectParents: true,
     selected: impactOn.value ? focus.value : null,
     impact: impactOn.value,
     maxDepth: maxDepth.value
@@ -302,38 +303,36 @@ const depthOfGroup = computed(() => (group.value ? depthOf(group.value, tree.val
           :placeholder="t('t83.custom-map-view.3')"
         />
         <!-- В графе приоритет, горизонт и виды связей фильтрует панель графа — двух одинаковых полос не держим. -->
-        <template>
-          <USelect
-            v-if="hasPriority"
-            :model-value="priorityFilter ?? undefined"
-            size="xs"
-            class="w-40"
-            :items="priorityItems"
-            :placeholder="t('t83.custom-map-view.4')"
-            @update:model-value="(value) => (priorityFilter = value ? String(value) : null)"
-          />
-          <USelect
-            v-if="hasHorizon"
-            :model-value="horizonFilter ?? undefined"
-            size="xs"
-            class="w-40"
-            :items="horizonItems"
-            :placeholder="t('t83.custom-map-view.5')"
-            @update:model-value="(value) => (horizonFilter = value ? String(value) : null)"
-          />
-          <UButton
-            v-for="kind in definition.relations.filter((item) => kindCounts[item.id])"
-            :key="kind.id"
-            size="xs"
-            color="neutral"
-            :variant="hiddenKinds.includes(kind.id) ? 'outline' : 'soft'"
-            :class="hiddenKinds.includes(kind.id) ? 'line-through opacity-60' : ''"
-            :title="hiddenKinds.includes(kind.id) ? t('t83.m2.showKind') : t('t83.m2.hideKind')"
-            @click="toggleKind(kind.id)"
-          >
-            {{ kindLabel.get(kind.id) ?? kind.id }} · {{ kindCounts[kind.id] }}
-          </UButton>
-        </template>
+        <USelect
+          v-if="hasPriority"
+          :model-value="priorityFilter ?? undefined"
+          size="xs"
+          class="w-40"
+          :items="priorityItems"
+          :placeholder="t('t83.custom-map-view.4')"
+          @update:model-value="(value) => (priorityFilter = value ? String(value) : null)"
+        />
+        <USelect
+          v-if="hasHorizon"
+          :model-value="horizonFilter ?? undefined"
+          size="xs"
+          class="w-40"
+          :items="horizonItems"
+          :placeholder="t('t83.custom-map-view.5')"
+          @update:model-value="(value) => (horizonFilter = value ? String(value) : null)"
+        />
+        <UButton
+          v-for="kind in definition.relations.filter((item) => kindCounts[item.id])"
+          :key="kind.id"
+          size="xs"
+          color="neutral"
+          :variant="hiddenKinds.includes(kind.id) ? 'outline' : 'soft'"
+          :class="hiddenKinds.includes(kind.id) ? 'line-through opacity-60' : ''"
+          :title="hiddenKinds.includes(kind.id) ? t('t83.m2.showKind') : t('t83.m2.hideKind')"
+          @click="toggleKind(kind.id)"
+        >
+          {{ kindLabel.get(kind.id) ?? kind.id }} · {{ kindCounts[kind.id] }}
+        </UButton>
         <UButton
           v-if="filtering || hiddenKinds.length"
           size="xs"

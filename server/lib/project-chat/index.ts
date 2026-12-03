@@ -8,6 +8,7 @@ export interface ProjectChat {
   record: string;
   phase: string;
   providerId?: string;
+  orchestratorId?: string;
   revision: number;
   turns: unknown[];
 }
