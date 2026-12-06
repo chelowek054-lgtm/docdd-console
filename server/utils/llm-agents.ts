@@ -22,8 +22,9 @@ abstract class CliAgent {
   abstract readonly pathVariable: string;
   /** Агентные CLI ходят по файлам и запускают команды. */
   readonly tools = true;
+  protected readonly promptOnStdin: boolean = false;
 
-  protected abstract args(prompt: string, access: Access): string[];
+  protected abstract args(prompt: string, access: Access, effort?: AskOptions['effort'], model?: string): string[];
 
   command(): string | null {
     const named = env[this.pathVariable];
@@ -39,7 +40,7 @@ abstract class CliAgent {
     return null;
   }
 
-  async ask(prompt: string, options: AskOptions = {}): Promise<LlmResult> {
+  async ask(prompt: string, options: AskOptions & { model?: string } = {}): Promise<LlmResult> {
     const command = this.command();
     if (!command && !options.run) {
       return { ok: false, failure: { code: 'unavailable', message: `${this.binary} не найден. Установите его или назовите путь в ${this.pathVariable}.` } };
@@ -47,8 +48,10 @@ abstract class CliAgent {
     const run = options.run ?? spawnClaude;
     const started = Date.now();
     try {
-      // Запрос — аргументом: у этих CLI режим стандартного ввода различается, а аргумент работает у всех.
-      const result = await run(command ?? this.binary, this.args(prompt, options.access ?? 'read'), '', {
+      // Codex читает длинный пакет задачи из stdin, чтобы он помещался в Windows.
+      const result = await run(command ?? this.binary,
+        this.args(this.promptOnStdin ? '-' : prompt, options.access ?? 'read', options.effort, options.model),
+        this.promptOnStdin ? prompt : '', {
         timeoutMs: options.timeoutMs ?? 0,
         maxBytes: options.maxBytes ?? 4 * 1024 * 1024,
         env: childEnvironment(),
@@ -75,10 +78,11 @@ export class CodexCliProvider extends CliAgent {
   readonly id = 'codex-cli';
   readonly binary = 'codex';
   readonly pathVariable = 'DOCDD_CODEX_PATH';
+  protected override readonly promptOnStdin = true;
 
-  protected args(prompt: string, access: Access): string[] {
+  protected args(prompt: string, access: Access, effort?: AskOptions['effort'], model?: string): string[] {
     const sandbox = access === 'full' ? 'danger-full-access' : access === 'edits' ? 'workspace-write' : 'read-only';
-    return ['exec', '--sandbox', sandbox, prompt];
+    return ['exec', '--sandbox', sandbox, ...(model ? ['--model', model] : []), ...(effort ? ['-c', `model_reasoning_effort="${effort}"`] : []), '--', prompt];
   }
 }
 
@@ -105,6 +109,8 @@ export function cliAgentProvider(agent: CliAgent, label: string): Provider {
         ...(request.timeoutMs !== undefined ? { timeoutMs: request.timeoutMs } : {}),
         ...(request.maxBytes !== undefined ? { maxBytes: request.maxBytes } : {}),
         ...(request.cwd ? { cwd: request.cwd } : {}),
+        ...(request.effort ? { effort: request.effort } : {}),
+        ...(request.model ? { model: request.model } : {}),
         ...(request.signal ? { signal: request.signal } : {}),
         ...(request.access ? { access: request.access } : {})
       });

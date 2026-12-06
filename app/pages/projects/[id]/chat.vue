@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { reasoningEffort, reasoningEfforts } from '~~/server/lib/reasoning-effort';
 import type { SearchHit } from '~~/server/lib/search';
 import { sortTasks } from '~~/server/lib/work-order';
 import { chatDraft, type ChatDraft, type ChatMode } from '~/utils/chat-draft';
@@ -28,8 +29,8 @@ const titles = computed(() => Object.fromEntries(records.value.map((record) => [
 const { me } = useMe(projectId);
 const chats = useProjectChats<Turn>(projectId);
 const { active, summaries, error: chatError, loading } = chats;
-interface ChatModel { id: string; label: string; kind: 'chat' | 'agent'; model?: string; orchestrator?: boolean; executor?: boolean }
-const { data: modelCatalog, pending: modelsLoading, error: modelsError, refresh: refreshModels } = useLazyFetch<{ models: ChatModel[]; orchestrators?: ChatModel[]; defaultId?: string }>(
+interface ChatModel { id: string; label: string; kind: 'chat' | 'agent'; model?: string; available: boolean }
+const { data: modelCatalog, pending: modelsLoading, error: modelsError, refresh: refreshModels } = useLazyFetch<{ orchestrators?: ChatModel[]; executors?: ChatModel[] }>(
   () => `${base.value}/chat/models`, { server: false }
 );
 const modelOpen = ref(false);
@@ -37,8 +38,32 @@ const modelSettingsOpen = ref(false);
 const refreshingModels = ref(false);
 const modelNotice = ref('');
 const checks = ref<Record<string, 'checking' | 'ok' | 'failed'>>({});
-const modelChoices = computed(() => modelCatalog.value?.models ?? []);
-const selectedModel = computed(() => modelChoices.value.find((model) => model.id === (active.value?.providerId ?? modelCatalog.value?.defaultId)));
+const selectedModel = computed(() => modelCatalog.value?.orchestrators?.[0]);
+const reasoning = computed({
+  get: () => active.value?.reasoning ?? 'default',
+  set: (value: string) => {
+    const chat = active.value;
+    if (!chat) return;
+    const effort = reasoningEffort(value);
+    if (effort) chat.reasoning = effort;
+    else delete chat.reasoning;
+    void chats.persist(chat);
+  }
+});
+const executorReasoning = computed({
+  get: () => active.value?.executorReasoning ?? 'default',
+  set: (value: string) => {
+    const chat = active.value;
+    if (!chat) return;
+    const effort = reasoningEffort(value);
+    if (effort) chat.executorReasoning = effort;
+    else delete chat.executorReasoning;
+    void chats.persist(chat);
+  }
+});
+const effortItems = computed(() => [{ value: 'default', label: t('chat.reasoningDefault') }, ...reasoningEfforts.map((value) => ({ value, label: value }))]);
+const modelChoices = computed(() => [...(modelCatalog.value?.orchestrators ?? []), ...(modelCatalog.value?.executors ?? [])]
+  .filter((model, index, models) => models.findIndex((item) => item.id === model.id) === index));
 const modelLabel = (model: ChatModel) => [model.label, model.model].filter(Boolean).join(' · ');
 
 function openModels() {
@@ -51,15 +76,6 @@ async function checkModel(id: string) {
   const result = await $fetch<{ ok: boolean }>(`${base.value}/chat/models`, { method: 'POST', body: { id } }).catch(() => null);
   checks.value[id] = result?.ok ? 'ok' : 'failed';
   return result?.ok === true;
-}
-
-async function chooseModel(id: string) {
-  const chat = active.value;
-  if (!chat || refreshingModels.value || Object.values(checks.value).includes('checking')) return;
-  if (!await checkModel(id) || active.value?.id !== chat.id) return;
-  chat.providerId = id;
-  delete chat.orchestratorId;
-  void chats.persist(chat);
 }
 
 async function updateModels() {
@@ -250,7 +266,6 @@ async function send(retry?: Turn) {
   const question = (retry?.question ?? input.value).trim();
   const chat = active.value;
   if (!question || busy.value || !chat || chat.archived) return;
-  if (chat.orchestratorId) { openModels(); return; }
   if (!retry && mode.value === 'ask' && /^(?:давай\s+)?(?:начинай|начни|возьми|бер[её]м|запусти|сделаем|реализуй)(?=\s|[.!?,:]|$)/iu.test(question)) {
     const id = question.match(/\bT-\d+\b/i)?.[0]?.toUpperCase();
     const important = /сам[а-яё]*\s+важн|приоритетн/iu.test(question);
@@ -265,7 +280,7 @@ async function send(retry?: Turn) {
   }
   const project = projectId.value;
   const provider = selectedModel.value;
-  if (!provider) { openModels(); return; }
+  if (!provider?.available) { openModels(); return; }
   const session = chat.id;
   const api = base.value;
   const mention = question.match(/(?:^|\s)@([A-Z][A-Z0-9]*-\d+)\b/i)?.[1]?.toUpperCase();
@@ -348,7 +363,7 @@ async function send(retry?: Turn) {
     preparing.value = false;
     void chats.persist(chat, api + '/chat');
     const architecture = /архитектур|system[ -]design|системн\p{L}* дизайн|свер\p{L}* карт|соответств\p{L}*.*(?:код|стратег)|architecture|compare.*(?:code|map)/iu.test(question);
-    const ask = (text: string) => stream<Reply>('/api/llm/ask', { projectId: project, prompt: text, tools: false, trace: true, projectChat: true, architecture, providerId: provider.id });
+    const ask = (text: string) => stream<Reply>('/api/llm/ask', { projectId: project, prompt: text, tools: false, trace: true, projectChat: true, architecture, providerId: provider.id, reasoning: chat.reasoning });
     let result = await ask(prompt + '\nДополнительный поиск на этом ходе доступен.');
     const lookup = result?.answer.trim().match(/^DOCDD_CONTEXT:\s*([^\r\n]{1,180})$/)?.[1];
     if (lookup && active.value?.id === session) {
@@ -525,7 +540,7 @@ async function send(retry?: Turn) {
           <USelect v-if="mode === 'map'" v-model="map" size="xs" :disabled="busy"
             :items="maps.map((value) => ({ value, label: t(`chat.map.${value}`) }))" :aria-label="t('chat.mode.map')" />
           <UButton type="button" size="xs" variant="ghost" color="neutral" trailing-icon="i-lucide-chevron-down" class="ml-auto min-w-0 max-w-52" :disabled="busy" @click="openModels">
-            <span class="truncate">{{ selectedModel && !active?.orchestratorId ? modelLabel(selectedModel) : t('chat.pickModel') }}</span>
+            <span class="truncate">{{ selectedModel ? modelLabel(selectedModel) : t('chat.configureOrchestration') }}</span>
           </UButton>
           <div class="flex shrink-0 items-center gap-2">
           <UButton v-if="preparing" type="button" variant="soft" color="neutral" @click="stop">{{ t('chat.stop') }}</UButton>
@@ -538,24 +553,30 @@ async function send(retry?: Turn) {
         <UButton icon="i-lucide-plus" :loading="creating" @click="newChat">{{ t('chat.newChat') }}</UButton>
       </div>
     </div>
-    <UModal v-model:open="modelOpen" :title="t('chat.pickModel')" :description="t('chat.modelSettingsHint')">
+    <UModal v-model:open="modelOpen" :title="t('chat.configureOrchestration')">
       <template #body>
         <div class="space-y-2">
           <p v-if="!modelsLoading && !modelChoices.length" class="text-sm text-muted">{{ t('chat.noModels') }}</p>
           <ul class="max-h-64 space-y-1 overflow-auto">
-            <li v-for="model in modelChoices" :key="model.id">
-              <UButton variant="ghost" color="neutral" class="w-full justify-start" :disabled="refreshingModels || Object.values(checks).includes('checking')" @click="chooseModel(model.id)">
+            <li v-for="entry in [
+              ...(modelCatalog?.orchestrators ?? []).map((model) => ({ model, role: t('chat.modelOrchestrator') })),
+              ...(modelCatalog?.executors ?? []).map((model) => ({ model, role: t('chat.modelExecutor') }))
+            ]" :key="entry.role + entry.model.id" class="flex items-center gap-2 rounded border border-default p-2">
+              <template v-for="model in [entry.model]" :key="model.id">
                 <span class="min-w-0 flex-1 text-left">
                   <span class="block break-all">{{ modelLabel(model) }}</span>
-                  <span class="block text-xs text-muted">{{ model.kind === 'agent' ? 'CLI' : 'API' }}</span>
+                  <span class="block text-xs text-muted">{{ entry.role }}</span>
                 </span>
                 <UIcon v-if="checks[model.id] === 'checking'" name="i-lucide-loader-circle" class="animate-spin" :aria-label="t('chat.modelChecking')" />
                 <UIcon v-else-if="checks[model.id] === 'ok'" name="i-lucide-circle-check" class="text-success" :aria-label="t('chat.modelWorking')" />
-                <UIcon v-else-if="checks[model.id] === 'failed'" name="i-lucide-circle-x" class="text-error" :aria-label="t('chat.modelFailed')" />
-                <span v-if="model.id === selectedModel?.id && !active?.orchestratorId" class="text-sm text-success">{{ t('chat.modelChosen') }}</span>
-              </UButton>
+                <UIcon v-else-if="checks[model.id] === 'failed' || !model.available" name="i-lucide-circle-x" class="text-error" :aria-label="t('chat.modelFailed')" />
+              </template>
             </li>
           </ul>
+          <div v-if="active" class="grid gap-3 sm:grid-cols-2">
+            <UFormField :label="t('chat.orchestratorEffort')"><USelect v-model="reasoning" :items="effortItems" /></UFormField>
+            <UFormField :label="t('chat.executorEffort')" :help="t('chat.executorEffortHint')"><USelect v-model="executorReasoning" :items="effortItems" /></UFormField>
+          </div>
           <div class="flex flex-wrap gap-2">
             <UButton variant="soft" icon="i-lucide-settings" @click="modelOpen = false; modelSettingsOpen = true">{{ t('chat.configureOrchestration') }}</UButton>
             <UButton variant="ghost" color="neutral" :disabled="modelsLoading || refreshingModels || Object.values(checks).includes('checking')" @click="updateModels()">

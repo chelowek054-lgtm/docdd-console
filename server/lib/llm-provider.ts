@@ -39,7 +39,7 @@ export interface ProviderRequest {
   scopeWorkspace?: boolean;
   access?: ProviderAccess;
   resume?: string;
-  effort?: 'low';
+  effort?: import('./reasoning-effort').ReasoningEffort;
 }
 
 export type ProviderResult =

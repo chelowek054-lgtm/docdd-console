@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import type { OrchestrationSettings } from '~~/server/lib/orchestration';
-
+import { reasoningEffort, reasoningEfforts } from '~~/server/lib/reasoning-effort';
 // Экран администратора «Модели»: провайдеры и ключи (T-0022). Значение ключа
 // сюда не приходит — только факт, что он найден; вписанный новый уходит на сервер.
-interface Setting { clearKey?: boolean; id: string; label?: string; type: 'openai' | 'anthropic'; baseUrl?: string; model: string; apiKeyEnv?: string; apiKey?: string; closedData?: boolean; enabled?: boolean; hasKey?: boolean }
-interface Loaded { agents?: string[]; verified?: string[]; chatHidden?: string[]; orchestration?: OrchestrationSettings; routes?: Record<string, { providerId: string; model?: string }>; providers: Setting[]; registry: Array<{ id: string; label: string; kind: string; available: boolean; reason?: string }> }
+interface Setting { clearKey?: boolean; id: string; label?: string; type: 'openai' | 'anthropic'; baseUrl?: string; model: string; apiKeyEnv?: string; apiKey?: string; closedData?: boolean; enabled?: boolean; hasKey?: boolean; reasoning?: ReturnType<typeof reasoningEffort> }
+interface Loaded { agents?: string[]; verified?: string[]; chatHidden?: string[]; orchestration?: OrchestrationSettings; routes?: Record<string, { providerId: string; model?: string }>; providers: Setting[]; registry: Array<{ id: string; label: string; kind: string; available: boolean; reason?: string; orchestratorModel?: string }> }
 const { t, locale } = useT();
 const { data, refresh } = await useFetch<Loaded | { error: { message: string } }>('/api/llm/models', { ignoreResponseError: true });
 const error = computed(() => (data.value && 'error' in data.value ? data.value.error.message : ''));
@@ -91,20 +91,49 @@ async function check(id: string) {
 }
 
 const presets = {
-  local: { id: 'provider', baseUrl: 'http://localhost:11434/v1', model: '' },
-  openrouter: { id: 'openrouter', label: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', model: '' },
-  deepseek: { id: 'deepseek', label: 'DeepSeek', baseUrl: 'https://api.deepseek.com', model: 'deepseek-flash' }
-};
+  openai: { id: 'openai', label: 'OpenAI', baseUrl: 'https://api.openai.com/v1', model: '', type: 'openai' },
+  anthropic: { id: 'anthropic', label: 'Anthropic', baseUrl: 'https://api.anthropic.com', model: '', type: 'anthropic' },
+  openrouter: { id: 'openrouter', label: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', model: '', type: 'openai' },
+  deepseek: { id: 'deepseek', label: 'DeepSeek', baseUrl: 'https://api.deepseek.com', model: '', type: 'openai' },
+  local: { id: 'local', label: 'Local', baseUrl: 'http://localhost:11434/v1', model: '', type: 'openai' },
+  custom: { id: 'custom', label: '', baseUrl: '', model: '', type: 'openai' }
+} satisfies Record<string, Setting>;
+const providerPreset = ref<keyof typeof presets>();
+const text = (ru: string, en: string) => locale.value === 'ru' ? ru : en;
 const agents = ref<string[]>([]);
 watchEffect(() => {
   if (data.value && 'providers' in data.value) agents.value = [...(data.value.agents ?? [])];
 });
-function add(preset: keyof typeof presets = 'local') {
+function add(preset: keyof typeof presets) {
   const config = presets[preset];
   let suffix = preset === 'local' ? 1 : 0;
   const id = () => suffix ? `${config.id}-${suffix}` : config.id;
   while (providers.value.some((provider) => provider.id === id())) suffix++;
-  providers.value.push({ ...config, id: id(), type: 'openai' });
+  providers.value.push({ ...config, id: id() });
+  providerPreset.value = undefined;
+}
+const knownProvider = (setting: Setting) => Object.entries(presets).find(([kind, preset]) =>
+  kind !== 'local' && kind !== 'custom' && setting.baseUrl === preset.baseUrl && setting.type === preset.type)?.[0];
+const catalogs = ref<Record<string, string[]>>({});
+const catalogStatus = ref<Record<string, string>>({});
+const catalogLoading = ref('');
+async function loadCatalog(setting: Setting) {
+  const preset = knownProvider(setting);
+  if (!preset || catalogLoading.value) return;
+  const id = setting.id;
+  catalogLoading.value = id;
+  catalogs.value[id] = [];
+  catalogStatus.value[id] = '';
+  try {
+    const result = await $fetch<{ models: string[] }>('/api/llm/models/catalog', {
+      method: 'POST', body: { preset, key: setting.apiKey }
+    } as never);
+    catalogs.value[id] = result.models;
+  } catch {
+    catalogStatus.value[id] = text('Список недоступен. Введите имя модели вручную.', 'Catalog unavailable. Enter the model name manually.');
+  } finally {
+    catalogLoading.value = '';
+  }
 }
 async function useInChat(providerId: string) {
   if (saving.value) return;
@@ -140,10 +169,27 @@ async function verifyModel(id: string, visible?: boolean) {
 
 const inChat = (id: string) => verified.value.includes(id) && !hidden.value.includes(id);
 const orchestration = ref<OrchestrationSettings>({ orchestratorId: '', executors: [] });
+const effortItems = computed(() => [{ value: 'default', label: t('chat.reasoningDefault') }, ...reasoningEfforts.map((value) => ({ value, label: value }))]);
+const executorReasoning = computed({
+  get: () => orchestration.value.executorReasoning ?? 'default',
+  set: (value: string) => {
+    const effort = reasoningEffort(value);
+    if (effort) orchestration.value.executorReasoning = effort;
+    else delete orchestration.value.executorReasoning;
+  }
+});
+const orchestratorReasoning = computed({
+  get: () => orchestration.value.reasoning ?? 'default',
+  set: (value: string) => {
+    const effort = reasoningEffort(value);
+    if (effort) orchestration.value.reasoning = effort;
+    else delete orchestration.value.reasoning;
+  }
+});
 watchEffect(() => {
   if (data.value && 'providers' in data.value) {
     const value = data.value.orchestration;
-    orchestration.value = { orchestratorId: value?.orchestratorId ?? '', executors: (value?.executors ?? []).map((profile) => ({ ...profile })) };
+    orchestration.value = { ...value, orchestratorId: value?.orchestratorId ?? '', executors: (value?.executors ?? []).map((profile) => ({ ...profile })) };
   }
 });
 const orchestrationModels = computed(() => registry.value.filter((model) =>
@@ -160,7 +206,7 @@ function toggleExecutor(id: string, enabled: boolean) {
 const orchText = computed(() => locale.value === 'ru'
   ? { title: 'Оркестрация', lead: 'Оркестратор', none: 'Не выбран', pool: 'Исполнители', empty: 'Сначала проверьте подключение модели.' }
   : { title: 'Orchestration', lead: 'Orchestrator', none: 'None selected', pool: 'Executors', empty: 'Verify a model connection first.' });
-const trialExecutors = computed(() => orchestrationModels.value.filter((model) => model.kind === 'chat' && model.id !== orchestratorSelection.value));
+const trialExecutors = computed(() => orchestrationModels.value.filter((model) => model.kind === 'chat'));
 const trialRunning = ref(false);
 const trialStatus = ref('');
 watch(orchestration, () => { trialStatus.value = ''; }, { deep: true });
@@ -221,26 +267,36 @@ async function runOrchestrationTrial() {
       <section v-else class="max-w-3xl space-y-3">
         <p class="text-sm text-muted">{{ t('mod.apiHint') }}</p>
         <div class="flex flex-wrap gap-2">
-          <UButton variant="soft" @click="add('deepseek')">{{ t('mod.addDeepSeek') }}</UButton>
-          <UButton variant="soft" @click="add('openrouter')">{{ t('mod.addOpenRouter') }}</UButton>
-          <UButton variant="ghost" color="neutral" @click="add()">{{ t('mod.addProvider') }}</UButton>
+          <USelect v-model="providerPreset" :aria-label="text('Провайдер', 'Provider')" :placeholder="text('Выбрать провайдера', 'Choose provider')"
+            :items="Object.entries(presets).map(([value, item]) => ({ value, label: value === 'local' ? text('Локальный сервер', 'Local server') : value === 'custom' ? text('Другой API', 'Custom API') : item.label }))" />
+          <UButton icon="i-lucide-plus" :disabled="!providerPreset" @click="providerPreset && add(providerPreset)">{{ text('Добавить модель', 'Add model') }}</UButton>
         </div>
-        <form v-for="(p, at) in providers" :key="at" class="space-y-4 rounded-lg border border-default p-4" @input="probe = undefined" @submit.prevent="useInChat(p.id)">
+        <form v-for="(p, at) in providers" :key="p.id" class="space-y-4 rounded-lg border border-default p-4" @input="probe = undefined" @submit.prevent="useInChat(p.id)">
           <h2 class="font-medium">{{ p.label || p.id }}</h2>
           <div class="grid gap-3 sm:grid-cols-2">
             <UFormField :label="t('mod.apiKey')" name="apiKey">
               <UInput v-model="p.apiKey" type="password" autocomplete="off" class="w-full" :placeholder="p.hasKey ? t('mod.keyFound') : t('mod.pasteKey')" @update:model-value="p.clearKey = false" />
             </UFormField>
             <UFormField :label="t('mod.modelId')" name="model">
-              <UInput v-model.trim="p.model" required class="w-full" :color="probe?.id === p.id && !probe.ok ? 'error' : undefined" :aria-invalid="probe?.id === p.id && !probe.ok ? true : undefined" :placeholder="p.label === 'OpenRouter' ? 'openai/gpt-5' : p.label === 'DeepSeek' ? presets.deepseek.model : ''" />
+              <UInput v-model.trim="p.model" required class="w-full" :color="probe?.id === p.id && !probe.ok ? 'error' : undefined" :aria-invalid="probe?.id === p.id && !probe.ok ? true : undefined" />
             </UFormField>
           </div>
-          <details :open="p.id.startsWith('provider-') || undefined">
+          <div v-if="!knownProvider(p)" class="grid gap-3 sm:grid-cols-2">
+            <UFormField :label="t('mod.baseUrl')"><UInput v-model.trim="p.baseUrl" class="w-full" /></UFormField>
+            <UFormField v-if="!p.id.startsWith('local')" :label="t('mod.protocol')"><USelect v-model="p.type" :items="['openai', 'anthropic']" class="w-full" /></UFormField>
+          </div>
+          <div v-else class="flex flex-wrap items-center gap-2">
+            <UButton type="button" variant="outline" :loading="catalogLoading === p.id" :disabled="!!catalogLoading" @click="loadCatalog(p)">{{ text('Загрузить модели', 'Load models') }}</UButton>
+            <USelectMenu v-if="catalogs[p.id]?.length" v-model="p.model" :items="catalogs[p.id]" :aria-label="text('Выбрать модель', 'Choose model')" />
+            <span v-if="catalogStatus[p.id]" role="status" class="text-sm text-muted">{{ catalogStatus[p.id] }}</span>
+          </div>
+          <UFormField v-if="knownProvider(p) === 'deepseek'" :label="t('chat.reasoningEffort')">
+            <USelect :model-value="p.reasoning ?? 'default'" :items="effortItems" @update:model-value="(value) => { const effort = reasoningEffort(value); if (effort) p.reasoning = effort; else delete p.reasoning; }" />
+          </UFormField>
+          <details>
             <summary class="cursor-pointer text-sm text-muted">{{ t('mod.advanced') }}</summary>
             <div class="mt-3 grid gap-3 sm:grid-cols-2">
-              <UFormField :label="t('mod.id')"><UInput v-model="p.id" class="w-full" /></UFormField>
-              <UFormField :label="t('mod.protocol')"><USelect v-model="p.type" :items="['openai', 'anthropic']" class="w-full" /></UFormField>
-              <UFormField :label="t('mod.baseUrl')"><UInput v-model="p.baseUrl" class="w-full" /></UFormField>
+              <UFormField :label="text('Отображаемое имя', 'Display name')"><UInput v-model="p.label" class="w-full" /></UFormField>
               <UFormField :label="t('mod.keyEnv')"><UInput v-model="p.apiKeyEnv" class="w-full" /></UFormField>
               <UCheckbox v-model="p.closedData" :label="t('mod.closed')" />
               <UButton v-if="p.hasKey" size="xs" variant="ghost" color="error" @click="p.clearKey = true; p.apiKey = ''; p.hasKey = false">{{ t('t83.models.1') }}</UButton>
@@ -278,14 +334,23 @@ async function runOrchestrationTrial() {
         <template v-else>
           <label class="grid gap-1 text-sm">
             {{ orchText.lead }}
-            <USelect v-model="orchestratorSelection" :items="[{ label: orchText.none, value: ':none' }, ...orchestrationModels.map((model) => ({ label: model.label, value: model.id }))]" />
+            <USelect v-model="orchestratorSelection" :items="[{ label: orchText.none, value: ':none' }, ...orchestrationModels.map((model) => ({ label: [model.label, model.orchestratorModel].filter(Boolean).join(' · '), value: model.id }))]" />
           </label>
           <fieldset class="space-y-2">
             <legend class="text-sm font-medium">{{ orchText.pool }}</legend>
-            <p v-if="!trialExecutors.length" class="text-sm text-muted">{{ locale === 'ru' ? 'Для пробы нужно отдельное проверенное API-подключение.' : 'Verify a separate API connection for the trial.' }}</p>
+            <p v-if="!trialExecutors.length" class="text-sm text-muted">{{ locale === 'ru' ? 'Для пробы нужно проверенное API-подключение.' : 'Verify an API connection for the trial.' }}</p>
             <UCheckbox v-for="model in trialExecutors" :key="model.id" :label="model.label" :model-value="!!profileFor(model.id)"
               @update:model-value="toggleExecutor(model.id, $event === true)" />
           </fieldset>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <UFormField :label="t('chat.orchestratorEffort')">
+              <USelect v-model="orchestratorReasoning" :items="effortItems" />
+            </UFormField>
+            <UFormField :label="t('chat.executorEffort')">
+              <USelect v-model="executorReasoning" :items="effortItems" />
+            </UFormField>
+          </div>
+          <p class="text-xs text-muted">{{ text('Уровни применяются к поддерживаемым моделям. Для исполнителей их можно проверить в микропробе.', 'Effort applies to supported models. Try executor effort in the setup test.') }}</p>
           <p class="text-sm text-muted">{{ locale === 'ru' ? 'Изменения сохранятся перед запуском. Оркестратор выберет исполнителя, который получит пример 2 + 2. Ожидаемый ответ — 4.' : 'Changes are saved before the test. The orchestrator selects an executor to answer 2 + 2. The expected reply is 4.' }}</p>
           <UButton variant="outline" :loading="trialRunning" :disabled="saving || !orchestration.orchestratorId || !trialExecutors.some(model => profileFor(model.id))"  @click="runOrchestrationTrial">
             {{ locale === 'ru' ? 'Проверить делегирование' : 'Test delegation' }}

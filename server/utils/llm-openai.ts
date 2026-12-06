@@ -3,6 +3,7 @@ import type { Provider, ProviderRequest, ProviderResult } from '../lib/llm-provi
 import { emptyFailure, failureOf, sseData } from './llm-http';
 import { resolveKey, type ProviderSetting } from './llm-settings';
 import { deadline } from './llm-deadline';
+import { reasoningEffort } from '../lib/reasoning-effort';
 
 interface Usage { prompt_tokens?: number; completion_tokens?: number }
 
@@ -28,6 +29,8 @@ export function openAiProvider(setting: ProviderSetting): Provider {
       const key = resolveKey(setting);
       const limit = deadline(request.timeoutMs, request.signal);
       const streaming = Boolean(request.onEvent);
+      const effort = ['https://api.deepseek.com', 'https://api.deepseek.com/v1'].includes(base)
+        ? reasoningEffort(request.effort ?? setting.reasoning) : undefined;
       let status: number | undefined;
       try {
         const response = await fetch(`${base}/chat/completions`, {
@@ -37,6 +40,10 @@ export function openAiProvider(setting: ProviderSetting): Provider {
             model: request.model ?? setting.model,
             ...(request.maxOutputTokens ? { max_tokens: request.maxOutputTokens } : {}),
             stream: streaming,
+            ...(effort ? {
+              thinking: { type: effort === 'none' ? 'disabled' : 'enabled' },
+              ...(effort !== 'none' ? { reasoning_effort: effort === 'minimal' || effort === 'low' ? 'low' : effort === 'max' ? 'max' : 'high' } : {})
+            } : {}),
             messages: [
               ...(request.system ? [{ role: 'system', content: request.system }] : []),
               { role: 'user', content: request.prompt }

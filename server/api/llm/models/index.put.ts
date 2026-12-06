@@ -28,10 +28,14 @@ export default defineEventHandler(async (event) => {
       return fail(event, 400, 'bad-request', 'У провайдера нужны уникальные id, type (openai | anthropic) и model');
     }
     const previous = current.providers.find((p) => p.id === item.id);
+    const defaultBase = item.type === 'anthropic' ? 'https://api.anthropic.com' : 'https://api.openai.com/v1';
+    const sameEndpoint = previous?.type === item.type
+      && (previous.baseUrl || defaultBase).replace(/\/+$/, '') === (item.baseUrl || defaultBase).replace(/\/+$/, '');
     // Пустой apiKey оставляет прежний ключ; стереть его можно только явным clearKey: true.
-    const apiKey = (item as { clearKey?: unknown }).clearKey === true ? undefined : typeof item.apiKey === 'string' && item.apiKey !== '' ? item.apiKey : previous?.apiKey;
-    const { hasKey: _derived, clearKey: _clear, apiKey: _typed, ...rest } = item as typeof item & { clearKey?: unknown };
-    providers.push({ ...(rest as ProviderSetting), ...(apiKey ? { apiKey } : {}) });
+    const apiKey = (item as { clearKey?: unknown }).clearKey === true ? undefined : typeof item.apiKey === 'string' && item.apiKey !== '' ? item.apiKey : sameEndpoint ? previous?.apiKey : undefined;
+    const { hasKey: _derived, clearKey: _clear, apiKey: _typed, apiKeyEnv, ...rest } = item as typeof item & { clearKey?: unknown };
+    const keyEnv = sameEndpoint || apiKeyEnv !== previous?.apiKeyEnv ? apiKeyEnv : undefined;
+    providers.push({ ...(rest as ProviderSetting), ...(apiKey ? { apiKey } : {}), ...(keyEnv ? { apiKeyEnv: keyEnv } : {}) });
   }
   const agents = body.agents;
   if (agents !== undefined && (!Array.isArray(agents) || agents.some((id) => id !== 'codex-cli' && id !== 'gemini-cli'))) {

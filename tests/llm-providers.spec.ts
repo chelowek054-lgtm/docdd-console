@@ -61,6 +61,22 @@ describe('адаптеры по сети', () => {
     expect(p.kind).toBe('chat');
   });
 
+  it('applies the role effort over the DeepSeek model default without changing custom APIs', async () => {
+    const bodies: Record<string, unknown>[] = [];
+    globalThis.fetch = (async (_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(String(init.body)));
+      return Response.json({ choices: [{ message: { content: 'OK' } }] });
+    }) as never;
+    const setting = { id: 'ds', type: 'openai' as const, model: 'deepseek-flash', reasoning: 'low' as const };
+    const deepseek = openAiProvider({ ...setting, baseUrl: 'https://api.deepseek.com' });
+    await deepseek.ask({ prompt: 'q' });
+    await deepseek.ask({ prompt: 'q', effort: 'max' });
+    await openAiProvider({ ...setting, baseUrl: 'http://localhost:8080/v1' }).ask({ prompt: 'q', effort: 'max' });
+    expect(bodies[0]).toMatchObject({ reasoning_effort: 'low', thinking: { type: 'enabled' } });
+    expect(bodies[1]).toMatchObject({ reasoning_effort: 'max', thinking: { type: 'enabled' } });
+    expect(bodies[2]).not.toHaveProperty('reasoning_effort');
+  });
+
   it('401 → unauthorized, пустой → empty, сеть → unavailable без ключа в тексте', async () => {
     const p = openAiProvider({ id: 'o', type: 'openai', model: 'm', apiKey: 'sk-LEAK' });
     globalThis.fetch = (async () => new Response('no', { status: 401 })) as never;

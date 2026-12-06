@@ -3,7 +3,7 @@ export const settings: Record<string, string> = {
   'st.aria': 'Settings',
   'st.title': 'Settings',
   'st.search': 'Search',
-  'st.models': 'Models',
+  'st.models': 'AI',
   'st.access': 'Accounts and access',
   'st.searchHint': 'What computes semantic search embeddings. Local works offline by word forms; a provider matches by meaning. Changing the model rebuilds the index.',
   'st.provider': 'Embeddings computed by',

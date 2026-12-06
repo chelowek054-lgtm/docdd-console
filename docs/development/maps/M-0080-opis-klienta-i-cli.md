@@ -3807,7 +3807,7 @@ updated: 2026-10-24
         "to": "GET /api/llm/usage",
         "evidence": {
           "path": "app/pages/models.vue",
-          "line": 43,
+          "line": 44,
           "fragment": "const result = await $fetch<ProjectUsage>('/api/llm/usage', { query: { projectId }"
         }
       },
@@ -3816,7 +3816,7 @@ updated: 2026-10-24
         "to": "PUT /api/llm/models",
         "evidence": {
           "path": "app/pages/models.vue",
-          "line": 73,
+          "line": 74,
           "fragment": "const result = await $fetch<{ ok?: boolean; error?: { message: string }; verification?"
         }
       },
@@ -3825,7 +3825,7 @@ updated: 2026-10-24
         "to": "POST /api/llm/models/check",
         "evidence": {
           "path": "app/pages/models.vue",
-          "line": 88,
+          "line": 89,
           "fragment": "const result = await $fetch<{ ok: boolean; ms?: number; fail"
         }
       },

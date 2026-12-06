@@ -10,6 +10,9 @@ import { sharedDenied } from '../../utils/mode';
 import { chatOverview } from '../../lib/project-chat/overview';
 import { loadIndex } from '../../utils/index-service';
 import { chatArchitecture } from '../../lib/project-chat/architecture';
+import { reasoningEffort } from '../../lib/reasoning-effort';
+import { codexOrchestratorModel, orchestrationSettings } from '../../lib/orchestration';
+import { loadLlmSettings } from '../../utils/llm-settings';
 
 /**
  * Один запрос к модели через Claude Code. Ответ идёт лентой событий: видно, что
@@ -18,9 +21,14 @@ import { chatArchitecture } from '../../lib/project-chat/architecture';
  * (docs/adr/0008-llm-through-claude-code.md).
  */
 export default defineEventHandler(async (event) => {
-  const denied = sharedDenied(event, 'Свободный запрос к модели'); if (denied) return denied; const body = await readBody<{ prompt?: unknown; projectId?: unknown; tools?: unknown; contextTokens?: unknown; trace?: unknown; projectChat?: unknown; architecture?: unknown; providerId?: unknown }>(event);
+  const denied = sharedDenied(event, 'Свободный запрос к модели'); if (denied) return denied; const body = await readBody<{ prompt?: unknown; projectId?: unknown; tools?: unknown; contextTokens?: unknown; trace?: unknown; projectChat?: unknown; architecture?: unknown; providerId?: unknown; reasoning?: unknown }>(event);
   const prompt = typeof body?.prompt === 'string' ? body.prompt.trim() : '';
   const projectId = typeof body?.projectId === 'string' ? body.projectId : '';
+  const orchestration = body?.projectChat === true && typeof body.providerId === 'string'
+    ? orchestrationSettings(await loadLlmSettings()) : undefined;
+  const effort = orchestration && orchestration.orchestratorId === body?.providerId
+    ? reasoningEffort(body?.reasoning) ?? orchestration.reasoning
+    : body?.tools === false && (!body.projectChat || body.providerId === 'claude-code') ? 'low' : undefined;
 
   if (!prompt) {
     return fail(event, 400, 'prompt_required', 'Пустой запрос отправлять незачем');
@@ -49,7 +57,9 @@ export default defineEventHandler(async (event) => {
     provider = label;
     stream.send('action', { kind: 'action', text: label });
   } : undefined;
-  const result: Awaited<ReturnType<typeof ask>> = await askRouted('ask', { projectId, user: ((event.context as { user?: { login?: string } }).user?.login) ?? 'local', onJob: (id) => stream.queued(id), onProvider }, input, {
+  const result: Awaited<ReturnType<typeof ask>> = await askRouted('ask', { projectId, user: ((event.context as { user?: { login?: string } }).user?.login) ?? 'local', onJob: (id) => stream.queued(id), onProvider,
+    ...(orchestration?.orchestratorId === 'codex-cli' && body?.providerId === 'codex-cli' ? { model: codexOrchestratorModel } : {})
+  }, input, {
     ...(project ? { cwd: project.root } : {}),
     ...(system ? { system } : {}),
     ...(body?.projectChat === true && typeof body.providerId === 'string' ? { providerId: body.providerId } : {}),
@@ -59,7 +69,7 @@ export default defineEventHandler(async (event) => {
     // Запрос, которому всё нужное уже подставлено (порядок по важности), идёт без инструментов.
     access: body?.projectChat === true || body?.tools === false ? 'none' : 'read',
     // Там же рассуждать долго незачем: 115 с на запросе в 14 тысяч знаков против 19 с при низком усилии.
-    ...(body?.tools === false ? { effort: 'low' as const } : {}),
+    ...(effort ? { effort } : {}),
     onEvent: (modelEvent) => stream.send(modelEvent.kind, modelEvent)
   });
 

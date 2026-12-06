@@ -1,5 +1,8 @@
 import { verifiedChatModels } from '../project-chat/models';
 import type { LlmSettings } from '../../utils/llm-settings';
+import { reasoningEffort, type ReasoningEffort } from '../reasoning-effort';
+
+export const codexOrchestratorModel = 'gpt-6.2-sol';
 
 export interface ExecutorProfile {
   providerId: string;
@@ -10,6 +13,8 @@ export interface ExecutorProfile {
 export interface OrchestrationSettings {
   orchestratorId: string;
   executors: ExecutorProfile[];
+  reasoning?: ReasoningEffort;
+  executorReasoning?: ReasoningEffort;
 }
 
 export function orchestrationSettings(settings: LlmSettings, raw: unknown = settings.orchestration): OrchestrationSettings {
@@ -30,5 +35,8 @@ export function orchestrationSettings(settings: LlmSettings, raw: unknown = sett
       ...(typeof limit === 'number' && Number.isSafeInteger(limit) && limit > 0 ? { tokenLimit: limit } : {})
     });
   }
-  return { orchestratorId, executors: [...profiles.values()] };
+  const effort = reasoningEffort(value.reasoning);
+  const executorEffort = reasoningEffort(value.executorReasoning);
+  return { orchestratorId, executors: [...profiles.values()], ...(effort ? { reasoning: effort } : {}),
+    ...(executorEffort ? { executorReasoning: executorEffort } : {}) };
 }

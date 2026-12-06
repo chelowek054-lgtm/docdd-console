@@ -2,11 +2,11 @@
 id: T-0189
 type: task
 title: 'Короткий вывод проверок'
-status: backlog
+status: ready
 change: feature
 reuse: none
 created: 2026-11-08
-updated: 2026-11-08
+updated: 2026-12-05
 links:
   implements: [R-0111]
   affects: [M-0092]
@@ -25,3 +25,5 @@ links:
 ## Журнал
 
 - 2026-11-08 · заведена черновиком · модель
+- 2026-12-05 22:41 · готова к работе · Codex
+- 2026-12-05 22:48 · отдана модели · Codex

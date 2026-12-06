@@ -22,6 +22,7 @@ export interface ProviderSetting {
   /** Допущен ли провайдер к закрытым данным проекта. */
   closedData?: boolean;
   enabled?: boolean;
+  reasoning?: import('../lib/reasoning-effort').ReasoningEffort;
 }
 
 export interface LlmSettings {

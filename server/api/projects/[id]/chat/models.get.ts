@@ -7,7 +7,7 @@ import { syncProviders } from '../../../../utils/llm-providers';
 import { loadLlmSettings } from '../../../../utils/llm-settings';
 import { findProject } from '../../../../utils/projects';
 import { verifiedChatModels } from '../../../../lib/project-chat/models';
-import { orchestrationSettings } from '../../../../lib/orchestration';
+import { codexOrchestratorModel, orchestrationSettings } from '../../../../lib/orchestration';
 
 export default defineEventHandler(async (event) => {
   const project = await findProject(getRouterParam(event, 'id') ?? '');
@@ -23,13 +23,16 @@ export default defineEventHandler(async (event) => {
     id: item.id, label: item.label, kind: item.kind,
     orchestrator: item.id === orchestratorId, executor: executorIds.has(item.id),
     available: (await item.availability()).available,
-    model: (route?.providerId === item.id ? route.model : undefined) ?? configured.get(item.id)?.model
+    model: item.id === 'codex-cli' && item.id === orchestratorId
+      ? codexOrchestratorModel
+      : (route?.providerId === item.id ? route.model : undefined) ?? configured.get(item.id)?.model
   })));
   const verified = new Set(verifiedChatModels(settings));
   const hidden = new Set(Array.isArray(settings.chatHidden) ? settings.chatHidden : []);
   return {
     models: models.filter((item) => item.available && verified.has(item.id) && !hidden.has(item.id)),
-    orchestrators: models.filter((item) => item.available && item.orchestrator),
+    orchestrators: models.filter((item) => item.orchestrator),
+    executors: models.filter((item) => item.executor),
     defaultId: route?.providerId
   };
 });

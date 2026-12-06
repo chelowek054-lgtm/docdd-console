@@ -6,7 +6,7 @@ import { codexProvider } from '../../../utils/llm-agents';
 import { syncProviders } from '../../../utils/llm-providers';
 import { loadLlmSettings, toPublic } from '../../../utils/llm-settings';
 import { verifiedChatModels } from '../../../lib/project-chat/models';
-import { orchestrationSettings } from '../../../lib/orchestration';
+import { codexOrchestratorModel, orchestrationSettings } from '../../../lib/orchestration';
 
 /** Настройки моделей для экрана «Модели»: ключи не отдаются, только факт, что они найдены. */
 export default defineEventHandler(async (event) => {
@@ -16,7 +16,10 @@ export default defineEventHandler(async (event) => {
   const settings = await loadLlmSettings();
   const configured = listProviders();
   const candidates = configured.some((provider) => provider.id === 'codex-cli') ? configured : [...configured, codexProvider()];
-  const registry = await Promise.all(candidates.map(async (p) => ({ id: p.id, label: p.label, kind: p.kind, ...(await p.availability()) })));
+  const registry = await Promise.all(candidates.map(async (p) => ({
+    id: p.id, label: p.label, kind: p.kind, ...(await p.availability()),
+    ...(p.id === 'codex-cli' ? { orchestratorModel: codexOrchestratorModel } : {})
+  })));
   return { providers: settings.providers.map(toPublic), registry, routes: settings.routes ?? {}, agents: settings.agents ?? [],
     verified: verifiedChatModels(settings), chatHidden: settings.chatHidden ?? [], orchestration: orchestrationSettings(settings) };
 });

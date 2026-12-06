@@ -9,6 +9,8 @@ export interface ProjectChat {
   phase: string;
   providerId?: string;
   orchestratorId?: string;
+  reasoning?: import('../reasoning-effort').ReasoningEffort;
+  executorReasoning?: import('../reasoning-effort').ReasoningEffort;
   revision: number;
   turns: unknown[];
 }
