@@ -1,0 +1,122 @@
+diff --git a/cli/verify.ts b/cli/verify.ts
+new file mode 100644
+index 0000000..7f56c55
+--- /dev/null
++++ b/cli/verify.ts
+@@ -0,0 +1,52 @@
++import { spawnSync } from 'node:child_process';
++import { closeSync, createReadStream, mkdirSync, mkdtempSync, openSync, writeSync } from 'node:fs';
++import { createRequire } from 'node:module';
++import { dirname, join, relative } from 'node:path';
++import { createInterface } from 'node:readline';
++import { stripVTControlCharacters } from 'node:util';
++
++const require = createRequire(import.meta.url);
++
++function shorten(line: string, limit: number): string {
++  return line.length > limit ? `${line.slice(0, limit - 1)}…` : line;
++}
++
++async function firstFailure(log: string): Promise<string> {
++  let location: string | undefined;
++  let diagnostic: string | undefined;
++  const input = createReadStream(log);
++  try {
++    for await (const rawLine of createInterface({ input, crlfDelay: Infinity })) {
++      const line = stripVTControlCharacters(rawLine).trim();
++      if (location && line) return `${shorten(location, 300)} · ${shorten(line, 600)}`;
++      if (/^FAIL\s/.test(line)) location = line;
++      if (!diagnostic && /^(?:\w*Error\b|error\b)/i.test(line)) diagnostic = shorten(line, 600);
++    }
++  } finally {
++    input.destroy();
++  }
++  return location ? shorten(location, 300) : diagnostic ?? 'см. полный лог';
++}
++
++const root = process.cwd();
++const logRoot = join(root, '.docdd');
++mkdirSync(logRoot, { recursive: true });
++const log = join(mkdtempSync(join(logRoot, 'verify-')), 'test.log');
++const vitest = join(dirname(require.resolve('vitest/package.json')), 'vitest.mjs');
++const fd = openSync(log, 'w');
++let result;
++try {
++  result = spawnSync(process.execPath, [vitest, 'run', ...process.argv.slice(2)], {
++    stdio: ['ignore', fd, fd],
++    windowsHide: true
++  });
++  if (result.error) writeSync(fd, `${result.error}\n`);
++  if (result.signal) writeSync(fd, `Error: Vitest завершён сигналом ${result.signal}\n`);
++} finally {
++  closeSync(fd);
++}
++
++const code = result.status ?? 1;
++process.exitCode = code;
++const summary = code === 0 ? 'успех, упало 0 из 1' : `упало 1 из 1 (код ${code}) · ${await firstFailure(log)}`;
++console.log(`test · ${summary} · лог ${relative(root, log)}`);
+diff --git a/package.json b/package.json
+index 52c0f52..a4331b1 100644
+--- a/package.json
++++ b/package.json
+@@ -38,6 +38,7 @@
+     "token-report": "tsx cli/token-report.ts",
+     "typecheck": "tsc --noEmit && nuxt typecheck",
+     "test": "vitest run",
++    "verify": "tsx cli/verify.ts",
+     "lint": "eslint ."
+   },
+   "dependencies": {
+diff --git a/tests/verify.spec.ts b/tests/verify.spec.ts
+new file mode 100644
+index 0000000..3d63646
+--- /dev/null
++++ b/tests/verify.spec.ts
+@@ -0,0 +1,46 @@
++import { spawnSync } from 'node:child_process';
++import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
++import { join, resolve, sep } from 'node:path';
++
++import { expect, it } from 'vitest';
++
++it('V-0119: короткий итог Vitest, первая ошибка, код возврата и полный лог', () => {
++  const logRoot = resolve('.docdd');
++  mkdirSync(logRoot, { recursive: true });
++  const project = mkdtempSync(join(logRoot, 'verify-test-'));
++  try {
++    writeFileSync(join(project, 'vitest.config.mjs'), 'export default {};\n');
++    writeFileSync(join(project, 'example.spec.ts'), `
++      import { it } from 'vitest';
++      it('failure', () => {
++        console.log('полный вывод '.repeat(3000));
++        throw new Error('первая ошибка проверки');
++      });
++      it('success', () => {});
++    `);
++
++    function run(name: string) {
++      return spawnSync(process.execPath, [
++        resolve('node_modules/tsx/dist/cli.mjs'), resolve('cli/verify.ts'), '--configLoader', 'runner', '-t', name
++      ], { cwd: project, encoding: 'utf8' });
++    }
++
++    const failure = run('failure');
++    expect(failure.status, failure.stderr || failure.stdout).toBe(1);
++    expect(failure.stdout).toContain('упало 1 из 1');
++    expect(failure.stdout).toContain('example.spec.ts');
++    expect(failure.stdout).toContain('первая ошибка проверки');
++    expect(failure.stdout.trim().split('\n')).toHaveLength(1);
++    expect(failure.stdout.length).toBeLessThan(1000);
++    const logPath = resolve(project, failure.stdout.trim().split(' · лог ').at(-1) ?? '');
++    expect(logPath.startsWith(join(project, '.docdd') + sep)).toBe(true);
++    expect(readFileSync(logPath, 'utf8')).toContain('полный вывод '.repeat(3000));
++
++    const success = run('success');
++    expect(success.status, success.stderr || success.stdout).toBe(0);
++    expect(success.stdout).toContain('упало 0 из 1');
++    expect(success.stdout.trim().split('\n')).toHaveLength(1);
++  } finally {
++    rmSync(project, { recursive: true, force: true });
++  }
++}, 30_000);
