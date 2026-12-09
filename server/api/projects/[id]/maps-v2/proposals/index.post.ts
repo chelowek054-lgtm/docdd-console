@@ -1,0 +1,74 @@
+import { randomUUID } from 'node:crypto';
+import { defineEventHandler, getRouterParam, readBody } from 'h3';
+
+import { acceptMapV2Proposal, MAP_V2_TEMPLATES, mapV2Files, parseMapV2Input, prepareMapV2Proposal } from '../../../../../lib/maps-v2';
+import { fail } from '../../../../../utils/http';
+import { mapsV2Access } from '../../../../../utils/maps-v2-access';
+import { findProject } from '../../../../../utils/projects';
+
+export default defineEventHandler(async (event) => {
+  const project = await findProject(getRouterParam(event, 'id') ?? '');
+  if (!project) return fail(event, 404, 'project_not_found', 'Проект не найден');
+  const access = mapsV2Access(event, project.root);
+  const files = mapV2Files(project.root);
+  const body = await readBody<Record<string, unknown> | null>(event);
+
+  if (body?.action === 'accept') {
+    if (access.agent) return fail(event, 403, 'human_review_required', 'Нужно подтверждение человеком');
+    const id = body.id;
+    if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id) || typeof body.viewedProposal !== 'string') {
+      return fail(event, 400, 'invalid_proposal', 'Нужно указать просмотренное предложение');
+    }
+    const proposal = files.readProposal(id);
+    if (!proposal || (proposal.author !== access.login && proposal.reviewer !== access.login)) {
+      return fail(event, 404, 'proposal_not_found', 'Предложение не найдено');
+    }
+    if (!access.senior && !(proposal.operation === 'create' ? access.canCreate : access.allows(proposal.draft.id, 'read'))) {
+      return fail(event, 403, 'map_read_forbidden', 'Нет доступа к предложению');
+    }
+    const currentRevision = files.read(proposal.draft.id)?.revision ?? null;
+    const result = acceptMapV2Proposal(proposal, {
+      actor: access.login, currentRevision, viewedProposal: body.viewedProposal, canApply: access.senior
+    });
+    if (!result.ok) return fail(event, result.code === 'forbidden' ? 403 : 409, result.code, 'Предложение нельзя подтвердить');
+    return persist({ ...proposal, stage: result.stage });
+  }
+
+  const id = body?.id;
+  const input = parseMapV2Input(body);
+  if (typeof id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,79}$/.test(id) || !input) {
+    return fail(event, 400, 'invalid_map_input', 'Нужны ID, название, тип, граф и ожидаемая ревизия');
+  }
+  const current = files.read(id);
+  const operation = body?.action === 'delete' ? 'delete' : current ? 'update' : 'create';
+  if (operation === 'create' ? !access.canCreate : !access.allows(id, operation === 'delete' ? 'delete' : 'edit')) {
+    return fail(event, 403, 'map_write_forbidden', 'Нет права на операцию');
+  }
+  if ((current?.revision ?? null) !== input.expected || current?.deletedAt || (current && current.kind !== input.kind)) {
+    return fail(event, 409, 'stale_map', 'Карта изменилась');
+  }
+  if (operation === 'delete' && !current) return fail(event, 404, 'map_not_found', 'Карта не найдена');
+  const time = new Date().toISOString();
+  const draft = operation === 'delete' && current
+    ? { ...current, deletedAt: time, updatedAt: time, actor: access.login }
+    : { id, title: input.title, kind: input.kind, graph: input.graph, childLimit: input.childLimit,
+        templateId: input.kind, templateVersion: '1', actor: access.login, updatedAt: time };
+  const { proposal, findings } = prepareMapV2Proposal({
+    id: randomUUID(), operation, baseRevision: input.expected, author: access.login, draft,
+    ...(typeof body?.reviewer === 'string' ? { reviewer: body.reviewer } : {})
+  }, MAP_V2_TEMPLATES[input.kind], access.agent || body?.origin === 'llm' ? 'llm' : 'human', access.senior && !access.agent);
+  if (!proposal) return fail(event, 422, 'map_lint', 'Предложение не прошло проверку', JSON.stringify(findings));
+  return persist(proposal, findings);
+
+  function persist(proposal: NonNullable<ReturnType<typeof prepareMapV2Proposal>['proposal']>, findings: unknown[] = []) {
+    if (proposal.stage === 'apply') {
+      if (proposal.operation === 'create' && proposal.draft.kind !== 'custom' &&
+          files.list().some(map => !map.deletedAt && map.kind === proposal.draft.kind)) {
+        return fail(event, 409, 'map_kind_exists', 'Карта этого типа уже существует');
+      }
+      if (!files.save(proposal.draft, proposal.baseRevision)) return fail(event, 409, 'stale_map', 'Карта изменилась');
+    }
+    files.saveProposal(proposal);
+    return { proposal, findings };
+  }
+});

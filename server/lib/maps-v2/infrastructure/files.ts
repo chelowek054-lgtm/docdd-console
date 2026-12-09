@@ -20,6 +20,12 @@ export interface MapV2Revision {
   deletedAt?: string;
 }
 
+export interface MapV2Grant {
+  login: string;
+  create: boolean;
+  maps: Record<string, ('read' | 'edit' | 'delete')[]>;
+}
+
 /** Storage for already validated and authorized revisions. */
 export function mapV2Files(root: string) {
   function path(id: string, directory = 'maps-v2') {
@@ -74,6 +80,8 @@ export function mapV2Files(root: string) {
 
   return {
     read, save, readProposal, saveProposal,
+    grants: () => readJson<MapV2Grant[]>(path('grants', 'maps-v2/access')) ?? [],
+    saveGrants: (grants: MapV2Grant[]) => writeJson(path('grants', 'maps-v2/access'), grants),
     list: () => listIds('maps-v2').flatMap(id => read(id) ?? []),
     listProposals: () => listIds('maps-v2/proposals').flatMap(id => readProposal(id) ?? [])
   };
