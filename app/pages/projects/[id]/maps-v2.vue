@@ -1,11 +1,22 @@
 <script setup lang="ts">
 import type { readMapV2Slice } from '~~/server/lib/maps-v2/application/read-slice';
+import type { MapV2Revision } from '~~/server/lib/maps-v2/infrastructure/files';
+import type { MapV2Proposal } from '~~/server/lib/maps-v2/application/proposals';
 
 type Slice = NonNullable<ReturnType<typeof readMapV2Slice>>;
 interface Entry { id: string; title: string; kind: string }
 const route = useRoute();
 const base = computed(() => `/api/projects/${encodeURIComponent(String(route.params.id))}/maps-v2`);
-const { data: index, status: listStatus, error: listError } = useFetch<{ maps: Entry[] }>(base);
+const { data: index, status: listStatus, error: listError, refresh } = useFetch<{ maps: Entry[]; canCreate: boolean }>(base);
+const { data: queue, refresh: refreshQueue } = useFetch<{ proposals: { proposal: MapV2Proposal; before: MapV2Revision | null; stale: boolean }[] }>(
+  () => `${base.value}/proposals`
+);
+const shownReview = shallowRef<NonNullable<typeof queue.value>['proposals'][number]>();
+const editor = shallowRef<InstanceType<typeof MapsV2Editor>['$props']['initial']>();
+const fullyOpen = ref(false);
+const presentation = shallowRef<MapV2Revision>();
+const actionMessage = ref('');
+const accepting = ref(false);
 const active = computed(() => {
   const maps = index.value?.maps ?? [];
   return maps.find(map => map.id === route.query.map) ?? maps.find(map => map.kind === 'strategic') ?? maps[0];
@@ -16,11 +27,53 @@ const selected = ref('');
 const loading = ref(false);
 const error = ref('');
 const detail = computed(() => [...(slice.value?.nodes ?? []), ...(slice.value?.outside ?? [])].find(node => node.id === selected.value));
+async function loadFull() {
+  const map = active.value;
+  if (!map) return;
+  try {
+    const result = await $fetch<{ map: Omit<MapV2Revision, 'graph'>; graph: MapV2Revision['graph'] }>(
+      `${base.value}/${encodeURIComponent(map.id)}`, { query: { view: 'full' } });
+    if (active.value?.id !== map.id) return;
+    return { ...result.map, graph: result.graph };
+  } catch {
+    actionMessage.value = 'Не удалось прочитать полную карту.';
+  }
+}
+async function edit() {
+  const record = await loadFull();
+  if (record) editor.value = { ...record, expected: record.revision, nodes: [...record.graph.nodes], edges: [...record.graph.edges] };
+}
+async function full() {
+  presentation.value = await loadFull();
+  fullyOpen.value = Boolean(presentation.value);
+}
+async function accept() {
+  const item = shownReview.value;
+  if (!item || item.stale || accepting.value) return;
+  accepting.value = true;
+  try {
+    await $fetch(`${base.value}/proposals`, {
+      method: 'POST', body: { action: 'accept', id: item.proposal.id, viewedProposal: item.proposal.id }
+    });
+    shownReview.value = undefined;
+    await Promise.all([refresh(), refreshQueue()]);
+  } catch {
+    actionMessage.value = 'Не удалось подтвердить предложение. Проверьте права и ревизию.';
+  } finally { accepting.value = false; }
+}
+function fullSlice(graph: MapV2Revision['graph']): Slice {
+  return {
+    trail: [], outside: [], nodes: graph.nodes.map(node => ({ ...node, expandable: false })),
+    edges: graph.edges.map(edge => ({ from: edge.from, to: edge.to, type: edge.type, members: [edge] }))
+  };
+}
 
 watch([base, active, group], async ([url, map, scope], _, onCleanup) => {
   const controller = new AbortController();
   onCleanup(() => controller.abort());
   slice.value = undefined;
+  fullyOpen.value = false;
+  editor.value = undefined;
   selected.value = '';
   error.value = '';
   loading.value = Boolean(map);
@@ -39,6 +92,38 @@ watch([base, active, group], async ([url, map, scope], _, onCleanup) => {
 <template>
   <section class="space-y-4">
     <h1 class="text-xl font-semibold">Карты V2</h1>
+    <div class="flex flex-wrap gap-2">
+      <UButton v-if="index?.canCreate" @click="editor = { id: '', title: '', kind: 'custom', childLimit: 13, expected: null, nodes: [], edges: [] }">Новая карта</UButton>
+      <UButton v-if="active" variant="soft" @click="edit">Редактировать</UButton>
+      <UButton v-if="active && !fullyOpen" variant="soft" @click="full">Показать всю карту</UButton>
+      <UButton v-if="fullyOpen" variant="soft" @click="fullyOpen = false">Вернуться к уровню</UButton>
+    </div>
+    <p v-if="actionMessage" role="status">{{ actionMessage }}</p>
+    <MapsV2Editor v-if="editor" :key="editor.id" :base="base" :initial="editor"
+      @cancel="editor = undefined" @saved="refresh(); refreshQueue()" />
+    <section v-if="queue?.proposals.length" class="space-y-2">
+      <h2 class="font-medium">Карты на подтверждение</h2>
+      <UButton v-for="item in queue.proposals" :key="item.proposal.id" variant="soft" @click="shownReview = item">
+        Просмотреть изменения · {{ item.proposal.draft.title }}
+      </UButton>
+    </section>
+    <UModal :open="!!shownReview" title="Было / Стало" :ui="{ content: 'sm:max-w-7xl' }" @update:open="shownReview = undefined">
+      <template #body>
+        <div v-if="shownReview" class="grid gap-4 lg:grid-cols-2">
+          <div>
+            <h2>Было</h2>
+            <MapsV2Canvas v-if="shownReview.before" :slice="fullSlice(shownReview.before.graph)" :kind="shownReview.before.kind" map-id="review-before" :view-id="shownReview.proposal.id" />
+            <p v-else>{{ shownReview.stale ? 'Исходная ревизия устарела.' : 'Новая карта.' }}</p>
+          </div>
+          <div>
+            <h2>Стало</h2>
+            <MapsV2Canvas v-if="shownReview.proposal.operation !== 'delete'" :slice="fullSlice(shownReview.proposal.draft.graph)" :kind="shownReview.proposal.draft.kind" map-id="review-after" :view-id="shownReview.proposal.id" />
+            <p v-else>Карта будет скрыта.</p>
+          </div>
+          <UButton :disabled="shownReview.stale" :loading="accepting" @click="accept">Подтвердить</UButton>
+        </div>
+      </template>
+    </UModal>
     <nav v-if="index?.maps.length" aria-label="Карты проекта" class="flex flex-wrap gap-2">
       <UButton v-for="map in index.maps" :key="map.id" :to="{ query: { map: map.id } }"
         :variant="map.id === active?.id ? 'solid' : 'outline'">{{ map.title }}</UButton>
@@ -51,7 +136,7 @@ watch([base, active, group], async ([url, map, scope], _, onCleanup) => {
         <UButton :to="{ query: { map: active.id } }" variant="ghost">{{ active.title }}</UButton>
         <UButton v-for="item in slice.trail" :key="item.id" :to="{ query: { map: active.id, group: item.id } }" variant="ghost">{{ item.title }}</UButton>
       </nav>
-      <MapsV2Canvas :slice="slice" :kind="active.kind" :map-id="'maps-v2:' + active.id" :view-id="group ?? 'root'"
+      <MapsV2Canvas :slice="fullyOpen && presentation ? fullSlice(presentation.graph) : slice" :kind="active.kind" :map-id="'maps-v2:' + active.id" :view-id="fullyOpen ? 'full' : group ?? 'root'"
         @select="selected = $event" @open="navigateTo({ query: { map: active.id, group: $event } })" />
       <aside v-if="detail" class="rounded-lg border border-default p-3">
         <h2 class="font-medium">{{ detail.title }}</h2>
