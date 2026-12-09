@@ -1,0 +1,12 @@
+{
+  "contract": "docdd.workspace/1",
+  "runner": "manual:architect",
+  "started_at": "2026-12-09T21:13:30.088Z",
+  "build": "navigation-header",
+  "total": 1,
+  "failed": 0,
+  "note": "SSR: Чат перед Картами, все шесть маршрутов HTTP 200. Порядок компактного меню сверён по общему массиву entries. typecheck, lint, 2292 теста и check прошли.",
+  "verifications": {
+    "V-0187": "passed"
+  }
+}

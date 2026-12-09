@@ -83,15 +83,6 @@ const allEntries = computed<NavEntry[]>(() => {
   return [
     {
       kind: 'group',
-      label: t('nav.overview'),
-      links: [
-        { key: 'overview', label: t('nav.overview'), to: base },
-        { key: 'strategy', label: t('nav.strategy'), to: `${base}/strategy` },
-        { key: 'maps', label: t('nav.maps'), to: `${base}/maps`, count: unconfirmed('map') }
-      ]
-    },
-    {
-      kind: 'group',
       label: t('nav.documents'),
       links: [
         { key: 'requirements', label: t('nav.requirements'), to: `${base}/documents?type=requirement`, count: unconfirmed('requirement') },
@@ -111,7 +102,9 @@ const allEntries = computed<NavEntry[]>(() => {
         { key: 'backlog', label: t('nav.backlog'), to: `${base}/work?tab=backlog` },
         { key: 'manager', label: t('nav.manager'), to: `${base}/manager` },
         { key: 'analytics', label: t('nav.analytics'), to: `${base}/analytics` },
-        { key: 'releases', label: t('nav.releases'), to: `${base}/releases` }
+        { key: 'releases', label: t('nav.releases'), to: `${base}/releases` },
+        { key: 'strategy', label: t('nav.strategy'), to: `${base}/strategy` },
+        { key: 'overview', label: t('nav.projectSummary'), to: base }
       ]
     },
     {
@@ -142,7 +135,8 @@ const allEntries = computed<NavEntry[]>(() => {
         { key: 'practices', label: t('nav.practices'), to: `${base}/shared` }
       ]
     },
-    { kind: 'link', key: 'chat', label: t('nav.chat'), to: `${base}/chat` }
+    { kind: 'link', key: 'chat', label: t('nav.chat'), to: `${base}/chat` },
+    { kind: 'link', key: 'maps', label: t('nav.maps'), to: `${base}/maps`, count: unconfirmed('map') }
   ];
 });
 
