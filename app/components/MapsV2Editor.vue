@@ -14,8 +14,40 @@ const form = reactive({
 });
 const busy = ref(false);
 const message = ref('');
+const selectedNodes = ref<MapV2Node[]>([]);
+const groupId = ref('');
+const groupTitle = ref('');
+const groupDescription = ref('');
 const kinds = Object.keys(MAP_V2_TEMPLATES) as MapV2Kind[];
 const rules = computed(() => MAP_V2_TEMPLATES[form.kind]);
+function toggleNode(node: MapV2Node, checked: boolean | 'indeterminate') {
+  selectedNodes.value = checked === true
+    ? [...selectedNodes.value, node] : selectedNodes.value.filter(item => item !== node);
+}
+function groupSelection() {
+  const id = groupId.value.trim();
+  const title = groupTitle.value.trim();
+  const items = selectedNodes.value;
+  const parent = items[0]?.parent || undefined;
+  if (!id || !title || items.length < 2 || form.nodes.some(node => node.id === id)
+      || items.some(node => (node.parent || undefined) !== parent)) {
+    message.value = 'Выберите соседние узлы и введите уникальный ID и название группы.';
+    return;
+  }
+  form.nodes.push({ id, title, type: 'group', description: groupDescription.value.trim(), ...(parent ? { parent } : {}) });
+  for (const node of items) node.parent = id;
+  selectedNodes.value = [];
+  groupId.value = '';
+  groupTitle.value = '';
+  groupDescription.value = '';
+  message.value = '';
+}
+function removeNode(index: number) {
+  const node = form.nodes[index];
+  if (!node) return;
+  toggleNode(node, false);
+  form.nodes.splice(index, 1);
+}
 async function save(action: 'save' | 'delete' = 'save') {
   busy.value = true;
   message.value = '';
@@ -55,14 +87,22 @@ function remove() {
     </div>
     <h2 class="font-medium">Узлы</h2>
     <div v-for="(node, i) in form.nodes" :key="i" class="flex flex-wrap gap-2">
+      <UCheckbox :model-value="selectedNodes.includes(node)" :aria-label="`Выбрать узел ${node.title || i + 1}`"
+        @update:model-value="toggleNode(node, $event)" />
       <UInput v-model="node.id" aria-label="ID узла" placeholder="ID" required />
       <UInput v-model="node.title" aria-label="Название узла" placeholder="Название" required />
       <USelect v-model="node.type" :items="[...rules.nodeTypes]" aria-label="Тип узла" />
       <UInput v-model="node.parent" aria-label="Родитель" placeholder="ID группы" />
       <UInput v-model="node.description" aria-label="Описание узла" placeholder="Описание" />
-      <UButton type="button" variant="ghost" @click="form.nodes.splice(i, 1)">Убрать узел</UButton>
+      <UButton type="button" variant="ghost" @click="removeNode(i)">Убрать узел</UButton>
     </div>
     <UButton type="button" variant="soft" @click="form.nodes.push({ id: '', title: '', type: 'group' })">Добавить узел</UButton>
+    <div v-if="selectedNodes.length >= 2" class="flex flex-wrap gap-2">
+      <UInput v-model="groupId" aria-label="ID группы" placeholder="ID группы" />
+      <UInput v-model="groupTitle" aria-label="Название группы" placeholder="Название группы" />
+      <UInput v-model="groupDescription" aria-label="Назначение группы" placeholder="Назначение группы" />
+      <UButton type="button" variant="soft" @click="groupSelection">Объединить выбранные узлы</UButton>
+    </div>
     <h2 class="font-medium">Связи</h2>
     <div v-for="(edge, i) in form.edges" :key="i" class="flex flex-wrap gap-2">
       <UInput v-model="edge.id" aria-label="ID связи" placeholder="ID" required />
