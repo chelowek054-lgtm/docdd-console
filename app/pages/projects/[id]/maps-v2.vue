@@ -2,6 +2,7 @@
 import type { readMapV2Slice } from '~~/server/lib/maps-v2/application/read-slice';
 import type { MapV2Revision } from '~~/server/lib/maps-v2/infrastructure/files';
 import type { MapV2Proposal } from '~~/server/lib/maps-v2/application/proposals';
+import { MAP_V2_CHANGE_LABEL, mapsV2Diff } from '~/utils/maps-v2-diff';
 
 type Slice = NonNullable<ReturnType<typeof readMapV2Slice>>;
 interface Entry { id: string; title: string; kind: string }
@@ -12,6 +13,16 @@ const { data: queue, refresh: refreshQueue } = useFetch<{ proposals: { proposal:
   () => `${base.value}/proposals`
 );
 const shownReview = shallowRef<NonNullable<typeof queue.value>['proposals'][number]>();
+const reviewChanges = computed(() => {
+  const item = shownReview.value;
+  if (!item) return [];
+  const after = item.proposal.operation === 'delete' ? { nodes: [], edges: [] } : item.proposal.draft.graph;
+  const diff = mapsV2Diff(item.before?.graph, after);
+  return [
+    ...[...diff.nodes].map(([id, change]) => ({ key: `node:${id}`, label: `${MAP_V2_CHANGE_LABEL[change]} · узел ${id}` })),
+    ...[...diff.edges].map(([id, change]) => ({ key: `edge:${id}`, label: `${MAP_V2_CHANGE_LABEL[change]} · связь ${id}` }))
+  ];
+});
 const editor = shallowRef<InstanceType<typeof MapsV2Editor>['$props']['initial']>();
 const fullyOpen = ref(false);
 const presentation = shallowRef<MapV2Revision>();
@@ -67,6 +78,28 @@ function fullSlice(graph: MapV2Revision['graph']): Slice {
     edges: graph.edges.map(edge => ({ from: edge.from, to: edge.to, type: edge.type, members: [edge] }))
   };
 }
+function reviewSlice(side: 'before' | 'after'): Slice {
+  const item = shownReview.value;
+  const before = item?.before?.graph;
+  const empty = { nodes: [], edges: [] };
+  const after = item?.proposal.operation === 'delete' ? empty : item?.proposal.draft.graph ?? empty;
+  const diff = mapsV2Diff(before, after);
+  const slice = fullSlice(side === 'before' ? before ?? empty : after);
+  return {
+    ...slice,
+    nodes: slice.nodes.map(node => {
+      const change = diff.nodes.get(node.id);
+      return change ? { ...node, title: `${MAP_V2_CHANGE_LABEL[change]} · ${node.title}` } : node;
+    }),
+    edges: slice.edges.map(line => ({
+      ...line,
+      members: line.members.map(edge => {
+        const change = diff.edges.get(edge.id);
+        return change ? { ...edge, description: [MAP_V2_CHANGE_LABEL[change], edge.description].filter(Boolean).join(' · ') } : edge;
+      })
+    }))
+  };
+}
 
 watch([base, active, group], async ([url, map, scope], _, onCleanup) => {
   const controller = new AbortController();
@@ -112,14 +145,17 @@ watch([base, active, group], async ([url, map, scope], _, onCleanup) => {
         <div v-if="shownReview" class="grid gap-4 lg:grid-cols-2">
           <div>
             <h2>Было</h2>
-            <MapsV2Canvas v-if="shownReview.before" :slice="fullSlice(shownReview.before.graph)" :kind="shownReview.before.kind" map-id="review-before" :view-id="shownReview.proposal.id" />
+            <MapsV2Canvas v-if="shownReview.before" :slice="reviewSlice('before')" :kind="shownReview.before.kind" map-id="review-before" :view-id="shownReview.proposal.id" />
             <p v-else>{{ shownReview.stale ? 'Исходная ревизия устарела.' : 'Новая карта.' }}</p>
           </div>
           <div>
             <h2>Стало</h2>
-            <MapsV2Canvas v-if="shownReview.proposal.operation !== 'delete'" :slice="fullSlice(shownReview.proposal.draft.graph)" :kind="shownReview.proposal.draft.kind" map-id="review-after" :view-id="shownReview.proposal.id" />
+            <MapsV2Canvas v-if="shownReview.proposal.operation !== 'delete'" :slice="reviewSlice('after')" :kind="shownReview.proposal.draft.kind" map-id="review-after" :view-id="shownReview.proposal.id" />
             <p v-else>Карта будет скрыта.</p>
           </div>
+          <ul v-if="!shownReview.stale && reviewChanges.length" class="space-y-1 text-sm lg:col-span-2" aria-label="Изменения графа">
+            <li v-for="change in reviewChanges" :key="change.key">{{ change.label }}</li>
+          </ul>
           <UButton :disabled="shownReview.stale" :loading="accepting" @click="accept">Подтвердить</UButton>
         </div>
       </template>
