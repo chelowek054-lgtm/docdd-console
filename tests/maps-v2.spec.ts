@@ -1,7 +1,31 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { expect, it } from 'vitest';
-import { afterInitiatorReview, initialReviewStage, lintMapV2, readMapV2Slice, type MapV2Graph } from '../server/lib/maps-v2';
+import { afterInitiatorReview, initialReviewStage, lintMapV2, mapV2Files, readMapV2Slice, type MapV2Graph } from '../server/lib/maps-v2';
 
 const rules = { nodeTypes: ['group', 'item'], edgeTypes: ['uses'] };
+
+it('persists V2 separately and rejects an obsolete revision', () => {
+  const root = mkdtempSync(join(tmpdir(), 'docdd-maps-v2-'));
+  try {
+    const files = mapV2Files(root);
+    const draft = {
+      id: 'domain', title: 'Domain', kind: 'domain' as const,
+      templateId: 'domain', templateVersion: '1', childLimit: 13,
+      actor: 'architect', updatedAt: '2026-12-10', graph: { nodes: [], edges: [] }
+    };
+    expect(files.read('domain')).toBeNull();
+    expect(files.save(draft, null)?.revision).toBe(1);
+    expect(files.save({ ...draft, title: 'Stale' }, null)).toBeNull();
+    expect(files.save({ ...draft, title: 'Next' }, 1)?.revision).toBe(2);
+    expect(files.read('domain')?.title).toBe('Next');
+    expect(() => files.read('../domain')).toThrow();
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
 
 it('keeps external branch summaries and original edge details in a slice', () => {
   const graph: MapV2Graph = {
