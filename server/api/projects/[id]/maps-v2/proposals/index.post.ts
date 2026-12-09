@@ -23,6 +23,9 @@ export default defineEventHandler(async (event) => {
     if (!proposal || (proposal.author !== access.login && proposal.reviewer !== access.login)) {
       return fail(event, 404, 'proposal_not_found', 'Предложение не найдено');
     }
+    if (!access.senior && !(proposal.operation === 'create' ? access.canCreate : access.allows(proposal.draft.id, 'read'))) {
+      return fail(event, 403, 'map_read_forbidden', 'Нет доступа к предложению');
+    }
     const currentRevision = files.read(proposal.draft.id)?.revision ?? null;
     const result = acceptMapV2Proposal(proposal, {
       actor: access.login, currentRevision, viewedProposal: body.viewedProposal, canApply: access.senior
