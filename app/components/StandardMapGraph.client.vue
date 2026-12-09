@@ -20,6 +20,7 @@ const props = defineProps<{
   edges: FlowRelation[];
   projected?: boolean;
   inspectLines?: boolean;
+  inspectOnClick?: boolean;
   viewId?: string;
   mapId?: string;
   frameTitle?: string;
@@ -172,7 +173,7 @@ function canOpenNode(id: string) {
   return props.projected ? props.indicators?.[id]?.expandable === true : scope.value.groups.has(id);
 }
 function activateNode(id: string) {
-  if (canOpenNode(id)) openNode(id);
+  if (!props.inspectOnClick && canOpenNode(id)) openNode(id);
   else pickNode(id);
 }
 const visibleNodes = computed(() => props.projected ? props.nodes : scope.value.nodes);
@@ -426,6 +427,7 @@ watch([graph, resetVersion, storageKey, sharedPositions], async ([value], _, onC
       <VueFlow v-if="placed.length"
         :id="flowId" :nodes="canvasNodes" :edges="edges" :nodes-connectable="false" :nodes-draggable="true" :elements-selectable="false"
         @node-click="activateNode($event.node.id)" @edge-click="pickEdge($event.edge)"
+        @node-double-click="inspectOnClick && canOpenNode($event.node.id) && openNode($event.node.id)"
         @pane-click="clearSelection(); emit('clear')"
         @node-drag-stop="savePosition($event.node)"
         :delete-key-code="null" :min-zoom="0.1" @nodes-initialized="restoreViewport"
