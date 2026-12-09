@@ -139,6 +139,7 @@ watch(open, (value) => {
           <div v-else key="access" class="min-w-0 space-y-6">
             <PeoplePage />
             <TeamCard v-if="props.projectId" :project-id="props.projectId" />
+            <MapsV2AccessPanel v-if="props.projectId" :key="props.projectId" :project-id="props.projectId" />
             <div>
               <p class="mb-2 font-medium">{{ t('st.matrix') }}</p>
               <div class="overflow-x-auto">

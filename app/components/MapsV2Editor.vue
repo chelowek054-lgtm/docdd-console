@@ -16,13 +16,13 @@ const busy = ref(false);
 const message = ref('');
 const kinds = Object.keys(MAP_V2_TEMPLATES) as MapV2Kind[];
 const rules = computed(() => MAP_V2_TEMPLATES[form.kind]);
-async function save() {
+async function save(action: 'save' | 'delete' = 'save') {
   busy.value = true;
   message.value = '';
   try {
     const result = await $fetch<{ proposal: { stage: string }; findings: { message: string }[] }>(`${props.base}/proposals`, {
       method: 'POST',
-      body: { id: form.id, title: form.title, kind: form.kind, childLimit: form.childLimit, expected: form.expected,
+      body: { action, id: form.id, title: form.title, kind: form.kind, childLimit: form.childLimit, expected: form.expected,
         reviewer: form.reviewer.trim(), graph: {
           nodes: form.nodes.map(({ parent, ...node }) => parent ? { ...node, parent } : node),
           edges: form.edges
@@ -38,10 +38,13 @@ async function save() {
     busy.value = false;
   }
 }
+function remove() {
+  if (window.confirm('Скрыть карту? Администратор сможет восстановить её.')) void save('delete');
+}
 </script>
 
 <template>
-  <form class="space-y-4 rounded-lg border border-default p-4" @submit.prevent="save">
+  <form class="space-y-4 rounded-lg border border-default p-4" @submit.prevent="save()">
     <div class="flex flex-wrap gap-2">
       <UFormField label="ID"><UInput v-model="form.id" :disabled="form.expected !== null" required /></UFormField>
       <UFormField label="Название"><UInput v-model="form.title" required /></UFormField>
@@ -74,6 +77,7 @@ async function save() {
     <div class="flex gap-2">
       <UButton type="submit" :loading="busy">Сохранить</UButton>
       <UButton type="button" variant="ghost" @click="emit('cancel')">Закрыть</UButton>
+      <UButton v-if="form.expected !== null" type="button" color="error" variant="soft" :disabled="busy" @click="remove">Удалить карту</UButton>
     </div>
   </form>
 </template>
