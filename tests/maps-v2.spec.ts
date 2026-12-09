@@ -1,7 +1,32 @@
 import { expect, it } from 'vitest';
-import { lintMapV2, type MapV2Graph } from '../server/lib/maps-v2';
+import { afterInitiatorReview, initialReviewStage, lintMapV2, readMapV2Slice, type MapV2Graph } from '../server/lib/maps-v2';
 
 const rules = { nodeTypes: ['group', 'item'], edgeTypes: ['uses'] };
+
+it('keeps external branch summaries and original edge details in a slice', () => {
+  const graph: MapV2Graph = {
+    nodes: [
+      { id: 'a', type: 'group', title: 'A' },
+      { id: 'a1', type: 'item', title: 'A1', parent: 'a' },
+      { id: 'b', type: 'group', title: 'B' },
+      { id: 'b1', type: 'item', title: 'B1', parent: 'b' }
+    ],
+    edges: [{ id: 'r', from: 'a1', to: 'b1', type: 'uses', description: 'Boundary link' }]
+  };
+  expect(readMapV2Slice(graph, 'a')).toMatchObject({
+    nodes: [{ id: 'a1' }], outside: [{ id: 'b' }],
+    edges: [{ from: 'a1', to: 'b', members: [{ id: 'r', description: 'Boundary link' }] }]
+  });
+  expect(readMapV2Slice(graph, 'unknown')).toBeNull();
+});
+
+it('requires explicit LLM review and senior acceptance for shared layout', () => {
+  expect(initialReviewStage({ operation: 'update', origin: 'human', canApplyDirectly: true })).toBe('apply');
+  expect(initialReviewStage({ operation: 'delete', origin: 'human', canApplyDirectly: false })).toBe('reviewer');
+  expect(initialReviewStage({ operation: 'create', origin: 'llm', canApplyDirectly: true })).toBe('initiator');
+  expect(afterInitiatorReview(true, 'create')).toBe('apply');
+  expect(afterInitiatorReview(true, 'publish-layout')).toBe('reviewer');
+});
 
 it('allows 13 direct children and diagnoses 14 according to the operation', () => {
   const nodes = Array.from({ length: 14 }, (_, index) => ({ id: String(index), type: 'item', title: String(index) }));
