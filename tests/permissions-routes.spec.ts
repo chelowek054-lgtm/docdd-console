@@ -63,6 +63,7 @@ const EXPECTED: Record<string, Action> = {
   'PUT /api/projects/x/chat': 'read',
   'POST /api/projects/x/chat/models': 'model',
   'POST /api/projects/x/maps/custom': 'edit_draft',
+  'PUT /api/projects/x/maps-v2/x': 'edit_draft',
   'POST /api/projects/x/maps/custom/x/node': 'edit_draft',
   'POST /api/projects/x/notifications/read': 'edit_draft',
   'POST /api/projects/x/onboarding/run': 'edit_draft',

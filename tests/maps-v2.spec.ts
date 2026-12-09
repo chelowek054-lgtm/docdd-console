@@ -3,9 +3,27 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { expect, it } from 'vitest';
-import { afterInitiatorReview, initialReviewStage, lintMapV2, mapV2Files, readMapV2Slice, type MapV2Graph } from '../server/lib/maps-v2';
+import { acceptMapV2Proposal, afterInitiatorReview, initialReviewStage, lintMapV2, mapV2Files, prepareMapV2Proposal, readMapV2Slice, type MapV2Graph } from '../server/lib/maps-v2';
 
 const rules = { nodeTypes: ['group', 'item'], edgeTypes: ['uses'] };
+
+it('requires the initiator and the designated reviewer to accept the same revision', () => {
+  const { proposal } = prepareMapV2Proposal({
+    id: 'p1', operation: 'update', baseRevision: 3, author: 'author', reviewer: 'senior',
+    draft: {
+      id: 'domain', kind: 'domain', title: 'Domain', actor: 'author', updatedAt: '2026-12-10',
+      childLimit: 13, templateId: 'domain', templateVersion: '1', graph: { nodes: [], edges: [] }
+    }
+  }, rules, 'llm', false);
+  expect(proposal?.stage).toBe('initiator');
+  if (!proposal) throw new Error('Expected proposal');
+  const viewed = { viewedProposal: 'p1', currentRevision: 3 };
+  expect(acceptMapV2Proposal(proposal, { ...viewed, actor: 'senior', canApply: true })).toEqual({ ok: false, code: 'forbidden' });
+  expect(acceptMapV2Proposal(proposal, { ...viewed, actor: 'author', canApply: false })).toEqual({ ok: true, stage: 'reviewer' });
+  const submitted = { ...proposal, stage: 'reviewer' as const };
+  expect(acceptMapV2Proposal(submitted, { ...viewed, actor: 'senior', canApply: true, currentRevision: 4 })).toEqual({ ok: false, code: 'stale' });
+  expect(acceptMapV2Proposal(submitted, { ...viewed, actor: 'senior', canApply: true })).toEqual({ ok: true, stage: 'apply' });
+});
 
 it('persists V2 separately and rejects an obsolete revision', () => {
   const root = mkdtempSync(join(tmpdir(), 'docdd-maps-v2-'));
