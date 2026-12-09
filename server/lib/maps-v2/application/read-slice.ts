@@ -16,7 +16,8 @@ export function readMapV2Slice(graph: MapV2Graph, group?: string) {
     return result.reverse();
   };
   const trail = group === undefined ? [] : path(group);
-  const nodes = graph.nodes.filter(node => node.parent === group);
+  const expandable = new Set(graph.nodes.flatMap(node => node.parent === undefined ? [] : [node.parent]));
+  const nodes = graph.nodes.filter(node => node.parent === group).map(node => ({ ...node, expandable: expandable.has(node.id) }));
   const outside = new Map<string, MapV2Node>();
   const edges = new Map<string, { from: string; to: string; type: string; members: MapV2Edge[] }>();
   const paths = new Map(graph.nodes.map(node => [node.id, path(node.id)]));
