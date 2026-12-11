@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { defineEventHandler, getRouterParam, readBody } from 'h3';
 
-import { acceptMapV2Proposal, MAP_V2_TEMPLATES, mapV2Files, parseMapV2Input, prepareMapV2Proposal } from '../../../../../lib/maps-v2';
+import { acceptMapV2Proposal, MAP_V2_TEMPLATES, mapV2Files, needsConnectivityAcceptance, parseMapV2Input, prepareMapV2Proposal } from '../../../../../lib/maps-v2';
 import { fail } from '../../../../../utils/http';
 import { mapsV2Access } from '../../../../../utils/maps-v2-access';
 import { findProject } from '../../../../../utils/projects';
@@ -58,6 +58,9 @@ export default defineEventHandler(async (event) => {
     ...(typeof body?.reviewer === 'string' ? { reviewer: body.reviewer } : {})
   }, MAP_V2_TEMPLATES[input.kind], access.agent || body?.origin === 'llm' ? 'llm' : 'human', access.senior && !access.agent);
   if (!proposal) return fail(event, 422, 'map_lint', 'Предложение не прошло проверку', JSON.stringify(findings));
+  if (needsConnectivityAcceptance(findings) && body?.acceptDisconnected !== true) {
+    return fail(event, 409, 'connectivity_ack_required', 'Подтвердите сохранение несвязанных элементов', JSON.stringify(findings));
+  }
   return persist(proposal, findings);
 
   function persist(proposal: NonNullable<ReturnType<typeof prepareMapV2Proposal>['proposal']>, findings: unknown[] = []) {

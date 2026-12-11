@@ -34,6 +34,7 @@ const active = computed(() => {
 });
 const group = computed(() => typeof route.query.group === 'string' ? route.query.group : undefined);
 const slice = shallowRef<Slice>();
+const connectivity = shallowRef<{ code: string; id?: string; message: string }[]>([]);
 const selected = ref('');
 const loading = ref(false);
 const error = ref('');
@@ -105,6 +106,7 @@ watch([base, active, group], async ([url, map, scope], _, onCleanup) => {
   const controller = new AbortController();
   onCleanup(() => controller.abort());
   slice.value = undefined;
+  connectivity.value = [];
   fullyOpen.value = false;
   editor.value = undefined;
   selected.value = '';
@@ -112,8 +114,11 @@ watch([base, active, group], async ([url, map, scope], _, onCleanup) => {
   loading.value = Boolean(map);
   if (!map) return;
   try {
-    const response = await $fetch<{ slice: Slice }>(`${url}/${encodeURIComponent(map.id)}`, { query: { group: scope }, signal: controller.signal });
-    if (!controller.signal.aborted) slice.value = response.slice;
+    const response = await $fetch<{ slice: Slice; findings?: typeof connectivity.value }>(`${url}/${encodeURIComponent(map.id)}`, { query: { group: scope }, signal: controller.signal });
+    if (!controller.signal.aborted) {
+      slice.value = response.slice;
+      connectivity.value = response.findings ?? [];
+    }
   } catch {
     if (!controller.signal.aborted) error.value = 'Не удалось прочитать карту или группу.';
   } finally {
@@ -168,6 +173,12 @@ watch([base, active, group], async ([url, map, scope], _, onCleanup) => {
     <p v-else-if="listStatus === 'pending' || loading">Загрузка карты…</p>
     <p v-else-if="!active">Карты V2 ещё не созданы.</p>
     <template v-if="active && slice">
+      <details v-if="connectivity.length" class="rounded-lg border border-warning p-3 text-sm">
+        <summary>Диагностика карты · замечаний: {{ connectivity.length }}</summary>
+        <ul class="mt-2 list-disc pl-5">
+          <li v-for="(finding, index) in connectivity" :key="index">{{ finding.message }}</li>
+        </ul>
+      </details>
       <nav aria-label="Путь к группе" class="flex flex-wrap gap-2">
         <UButton :to="{ query: { map: active.id } }" variant="ghost">{{ active.title }}</UButton>
         <UButton v-for="item in slice.trail" :key="item.id" :to="{ query: { map: active.id, group: item.id } }" variant="ghost">{{ item.title }}</UButton>

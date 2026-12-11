@@ -1,6 +1,6 @@
 import { defineEventHandler, getRouterParam, readBody } from 'h3';
 
-import { lintMapV2, MAP_V2_TEMPLATES, mapV2Files, parseMapV2Input } from '../../../../lib/maps-v2';
+import { lintMapV2, MAP_V2_TEMPLATES, mapV2Files, needsConnectivityAcceptance, parseMapV2Input } from '../../../../lib/maps-v2';
 import { fail, failWith } from '../../../../utils/http';
 import { canReadMapsV2 } from '../../../../utils/maps-v2-access';
 import { findProject } from '../../../../utils/projects';
@@ -12,7 +12,8 @@ export default defineEventHandler(async (event) => {
   if (!canReadMapsV2(event) || user?.agent) return fail(event, 403, 'map_write_forbidden', 'Прямое сохранение доступно администратору и архитектору');
   const id = getRouterParam(event, 'mapId') ?? '';
   if (!/^[a-z0-9][a-z0-9-]{0,79}$/.test(id)) return fail(event, 400, 'invalid_map_id', 'Недопустимый ID карты');
-  const input = parseMapV2Input(await readBody<unknown>(event));
+  const body = await readBody<{ acceptDisconnected?: unknown } | null>(event);
+  const input = parseMapV2Input(body);
   if (!input) return fail(event, 400, 'invalid_map_input', 'Нужны название, тип, граф и ожидаемая ревизия');
   const files = mapV2Files(project.root);
   const current = files.read(id);
@@ -26,6 +27,9 @@ export default defineEventHandler(async (event) => {
     return failWith(event, 422, 'map_lint', 'Карта не прошла проверку', findings.map(item => ({
       code: item.code, message: `${item.path}: ${item.message}`
     })));
+  }
+  if (needsConnectivityAcceptance(findings) && body?.acceptDisconnected !== true) {
+    return fail(event, 409, 'connectivity_ack_required', 'Подтвердите сохранение несвязанных элементов', JSON.stringify(findings));
   }
   const saved = files.save({
     ...current, id, title: input.title, kind: input.kind, graph: input.graph, childLimit: input.childLimit,

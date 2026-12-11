@@ -38,6 +38,68 @@ export interface MapV2Finding {
   message: string;
 }
 
+export function needsConnectivityAcceptance(findings: readonly MapV2Finding[]): boolean {
+  return findings.some(item => item.code === 'isolated_node' || item.code === 'disconnected_root');
+}
+
+export function mapV2Connectivity(graph: MapV2Graph): MapV2Finding[] {
+  const nodes = new Map(graph.nodes.map(node => [node.id, node]));
+  const groups = new Set(graph.nodes.map(node => node.parent));
+  const roots = graph.nodes.filter(node => node.parent === undefined);
+  const linked = new Set<string>();
+  const adjacency = new Map(roots.map(node => [node.id, new Set<string>()]));
+  const rootOf = (id: string) => {
+    const seen = new Set<string>();
+    let item = nodes.get(id);
+    while (item && item.parent !== undefined && !seen.has(item.id)) {
+      seen.add(item.id);
+      item = nodes.get(item.parent);
+    }
+    return item?.parent === undefined ? item?.id : undefined;
+  };
+  for (const edge of graph.edges) {
+    if (edge.from === edge.to || !nodes.has(edge.from) || !nodes.has(edge.to)) continue;
+    linked.add(edge.from);
+    linked.add(edge.to);
+    const a = rootOf(edge.from);
+    const b = rootOf(edge.to);
+    if (a !== undefined && b !== undefined && a !== b) {
+      adjacency.get(a)?.add(b);
+      adjacency.get(b)?.add(a);
+    }
+  }
+  const findings: MapV2Finding[] = [];
+  for (const [index, node] of graph.nodes.entries()) {
+    if (graph.nodes.length > 1 && !groups.has(node.id) && !linked.has(node.id)) findings.push({
+      code: 'isolated_node', severity: 'warning', path: `/nodes/${index}`, id: node.id,
+      message: `«${node.title}» не имеет связей`
+    });
+  }
+  const components: string[][] = [];
+  const visited = new Set<string>();
+  for (const root of roots) {
+    if (visited.has(root.id)) continue;
+    const component: string[] = [];
+    const stack = [root.id];
+    while (stack.length) {
+      const id = stack.pop()!;
+      if (visited.has(id)) continue;
+      visited.add(id);
+      component.push(id);
+      for (const neighbor of adjacency.get(id) ?? []) stack.push(neighbor);
+    }
+    components.push(component);
+  }
+  if (components.length > 1) {
+    components.sort((a, b) => b.length - a.length);
+    for (const component of components.slice(1)) findings.push({
+      code: 'disconnected_root', severity: 'warning', path: '/nodes', id: component[0]!,
+      message: `Отдельная часть верхнего уровня: ${component.map(id => nodes.get(id)?.title ?? id).join(', ')}`
+    });
+  }
+  return findings;
+}
+
 export function lintMapV2(
   graph: MapV2Graph, rules: MapV2TemplateRules, operation: 'create' | 'update', limit = DEFAULT_CHILD_LIMIT
 ): MapV2Finding[] {
@@ -81,5 +143,5 @@ export function lintMapV2(
   else for (const [parent, count] of counts) {
     if (count > limit) add('child_limit', '/nodes', `Элементов: ${count}, лимит: ${limit}`, parent, operation === 'create' ? 'error' : 'warning');
   }
-  return findings;
+  return [...findings, ...mapV2Connectivity(graph)];
 }

@@ -7,6 +7,25 @@ import { acceptMapV2Proposal, afterInitiatorReview, initialReviewStage, lintMapV
 
 const rules = { nodeTypes: ['group', 'item'], edgeTypes: ['uses'] };
 
+it('counts links between descendants as links between groups and warns about isolated leaves', () => {
+  const graph: MapV2Graph = {
+    nodes: [
+      { id: 'a', title: 'A', type: 'group' }, { id: 'b', title: 'B', type: 'group' },
+      { id: 'c', title: 'C', type: 'group' },
+      { id: 'a1', title: 'A1', parent: 'a', type: 'item' },
+      { id: 'b1', title: 'B1', parent: 'b', type: 'item' },
+      { id: 'c1', title: 'C1', parent: 'c', type: 'item' }
+    ],
+    edges: [
+      { id: 'ab', from: 'a1', to: 'b1', type: 'uses' },
+      { id: 'self', from: 'c1', to: 'c1', type: 'uses' }
+    ]
+  };
+  expect(lintMapV2(graph, rules, 'update').map(({ code, id }) => [code, id])).toEqual([
+    ['isolated_node', 'c1'], ['disconnected_root', 'c']
+  ]);
+});
+
 it('requires the initiator and the designated reviewer to accept the same revision', () => {
   const { proposal } = prepareMapV2Proposal({
     id: 'p1', operation: 'update', baseRevision: 3, author: 'author', reviewer: 'senior',
@@ -72,9 +91,9 @@ it('requires explicit LLM review and senior acceptance for shared layout', () =>
 
 it('allows 13 direct children and diagnoses 14 according to the operation', () => {
   const nodes = Array.from({ length: 14 }, (_, index) => ({ id: String(index), type: 'item', title: String(index) }));
-  expect(lintMapV2({ nodes: nodes.slice(0, 13), edges: [] }, rules, 'create')).toEqual([]);
-  expect(lintMapV2({ nodes, edges: [] }, rules, 'create')).toMatchObject([{ code: 'child_limit', severity: 'error' }]);
-  expect(lintMapV2({ nodes, edges: [] }, rules, 'update')).toMatchObject([{ code: 'child_limit', severity: 'warning' }]);
+  expect(lintMapV2({ nodes: nodes.slice(0, 13), edges: [] }, rules, 'create').filter(issue => issue.code === 'child_limit')).toEqual([]);
+  expect(lintMapV2({ nodes, edges: [] }, rules, 'create')).toContainEqual(expect.objectContaining({ code: 'child_limit', severity: 'error' }));
+  expect(lintMapV2({ nodes, edges: [] }, rules, 'update')).toContainEqual(expect.objectContaining({ code: 'child_limit', severity: 'warning' }));
 });
 
 it('reports independent structural findings in one pass', () => {
