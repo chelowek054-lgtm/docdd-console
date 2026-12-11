@@ -14,6 +14,9 @@ const form = reactive({
 });
 const busy = ref(false);
 const message = ref('');
+const showConnectivity = ref(false);
+const acceptDisconnected = ref(false);
+watch(form, () => { showConnectivity.value = false; acceptDisconnected.value = false; }, { deep: true });
 const selectedNodes = ref<MapV2Node[]>([]);
 const groupId = ref('');
 const groupTitle = ref('');
@@ -54,7 +57,7 @@ async function save(action: 'save' | 'delete' = 'save') {
   try {
     const result = await $fetch<{ proposal: { stage: string }; findings: { message: string }[] }>(`${props.base}/proposals`, {
       method: 'POST',
-      body: { action, id: form.id, title: form.title, kind: form.kind, childLimit: form.childLimit, expected: form.expected,
+      body: { action, id: form.id, title: form.title, kind: form.kind, childLimit: form.childLimit, expected: form.expected, acceptDisconnected: acceptDisconnected.value,
         reviewer: form.reviewer.trim(), graph: {
           nodes: form.nodes.map(({ parent, ...node }) => parent ? { ...node, parent } : node),
           edges: form.edges
@@ -64,7 +67,8 @@ async function save(action: 'save' | 'delete' = 'save') {
       ...result.findings.map(item => item.message)].join(' ');
     emit('saved');
   } catch (failure) {
-    const data = (failure as { data?: { error?: { message?: string; detail?: string } } }).data?.error;
+    const data = (failure as { data?: { error?: { code?: string; message?: string; detail?: string } } }).data?.error;
+    showConnectivity.value = data?.code === 'connectivity_ack_required';
     message.value = [data?.message ?? 'Не удалось сохранить карту.', data?.detail].filter(Boolean).join(' ');
   } finally {
     busy.value = false;
@@ -114,6 +118,7 @@ function remove() {
     </div>
     <UButton type="button" variant="soft" @click="form.edges.push({ id: '', from: '', to: '', type: rules.edgeTypes[0] ?? '' })">Добавить связь</UButton>
     <p v-if="message" role="status">{{ message }}</p>
+    <UCheckbox v-if="showConnectivity" v-model="acceptDisconnected" label="Оставить несвязанные элементы и сохранить" />
     <div class="flex gap-2">
       <UButton type="submit" :loading="busy">Сохранить</UButton>
       <UButton type="button" variant="ghost" @click="emit('cancel')">Закрыть</UButton>
