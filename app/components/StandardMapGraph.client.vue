@@ -21,6 +21,9 @@ const props = defineProps<{
   projected?: boolean;
   inspectLines?: boolean;
   inspectOnClick?: boolean;
+  selectArea?: boolean;
+  reviewLayout?: boolean;
+  initialPositions?: MapPositions | undefined;
   viewId?: string;
   mapId?: string;
   frameTitle?: string;
@@ -32,6 +35,8 @@ const emit = defineEmits<{
   open: [id: string];
   relation: [from: string, to: string, kind?: string];
   clear: [];
+  selectArea: [ids: string[]];
+  proposeLayout: [positions: MapPositions];
 }>();
 const flowId = useId();
 const { t } = useT();
@@ -69,7 +74,7 @@ onUnmounted(() => {
   document.removeEventListener('keydown', exitOnEscape);
   if (fullscreen.value) setExpanded(false);
 });
-const { fitView, setViewport, viewport: flowViewport } = useVueFlow(flowId);
+const { fitView, setViewport, viewport: flowViewport, getSelectedNodes } = useVueFlow(flowId);
 defineExpose({
   editorViewport: () => ({ ...flowViewport.value }),
   editorPositions: () => Object.fromEntries(placed.value.map(({ id, position }) => [id, position]))
@@ -102,7 +107,7 @@ type NodePosition = FlowNode['position'];
 type Viewport = NodePosition & { zoom: number };
 const { state: shared, pending: sharedPending, publishing, issue: presentationIssue, load, publish } =
   useSharedMapLayout(projectId, logicalMap);
-const sharedPositions = computed(() => shared.value?.views[viewKey.value]);
+const sharedPositions = computed(() => props.initialPositions ?? (props.reviewLayout ? undefined : shared.value?.views[viewKey.value]));
 function readLayout(): { positions?: MapPositions; viewport?: Viewport; exact?: boolean; automatic?: boolean } {
   try {
     return JSON.parse(localStorage.getItem(storageKey.value) ?? localStorage.getItem(legacyStorageKey.value) ?? '{}') ?? {};
@@ -387,6 +392,8 @@ watch([graph, resetVersion, storageKey, sharedPositions], async ([value], _, onC
         </template>
       </UPopover>
       <UButton v-if="placed.length" size="xs" variant="ghost" icon="i-lucide-download" @click="downloadSvg">{{ t('mapGraph.svg') }}</UButton>
+      <UButton v-if="reviewLayout && selectArea && placed.length && renderedStorageKey === storageKey" size="xs" variant="soft"
+        @click="emit('proposeLayout', Object.fromEntries(placed.map(({ id, position }) => [id, position])))">Предложить раскладку</UButton>
       <UButton v-if="placed.length" size="xs" variant="ghost" :icon="fullscreen ? 'i-lucide-minimize' : 'i-lucide-maximize'"
         :aria-pressed="fullscreen" @click="toggleFullscreen">{{ t(fullscreen ? 't83.m2.fs.exit' : 't83.m2.fs.enter') }}</UButton>
       <span v-if="orphanCount" class="text-xs text-warning">{{ t('mapGraph.orphans', { n: orphanCount }) }}</span>
@@ -394,7 +401,7 @@ watch([graph, resetVersion, storageKey, sharedPositions], async ([value], _, onC
         <UButton size="xs" variant="ghost" icon="i-lucide-history">{{ t('mapGraph.history') }}</UButton>
         <template #content>
           <div class="w-72 space-y-2 p-3">
-            <UButton v-if="shared?.canPublish" size="xs" :loading="publishing"
+            <UButton v-if="!reviewLayout && shared?.canPublish" size="xs" :loading="publishing"
               :disabled="sharedPending || !placed.length || renderedStorageKey !== storageKey" @click="publishLayout">{{ t('mapGraph.publishLayout') }}</UButton>
             <p v-if="presentationIssue" role="status" class="text-xs text-warning">{{ t('mapGraph.presentation.' + presentationIssue) }}</p>
             <UButton v-if="presentationIssue === 'load'" size="xs" variant="ghost" @click="load">{{ t('mapGraph.retryHistory') }}</UButton>
@@ -425,7 +432,9 @@ watch([graph, resetVersion, storageKey, sharedPositions], async ([value], _, onC
         </ul>
       </aside>
       <VueFlow v-if="placed.length"
-        :id="flowId" :nodes="canvasNodes" :edges="edges" :nodes-connectable="false" :nodes-draggable="true" :elements-selectable="false"
+        :id="flowId" :nodes="canvasNodes" :edges="edges" :nodes-connectable="false" :nodes-draggable="true" :elements-selectable="selectArea ?? false"
+        :selection-key-code="selectArea ? 'Shift' : false"
+        @selection-end="selectArea && emit('selectArea', getSelectedNodes.map(node => node.id))"
         @node-click="activateNode($event.node.id)" @edge-click="pickEdge($event.edge)"
         @node-double-click="inspectOnClick && canOpenNode($event.node.id) && openNode($event.node.id)"
         @pane-click="clearSelection(); emit('clear')"

@@ -35,6 +35,35 @@ export default defineEventHandler(async (event) => {
   }
 
   const id = body?.id;
+  if (body?.action === 'publish-layout') {
+    if (access.agent || typeof id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,79}$/.test(id) || !access.allows(id, 'edit')) {
+      return fail(event, 403, 'map_write_forbidden', 'Нет права предложить раскладку');
+    }
+    const current = files.read(id);
+    if (!current || current.deletedAt || current.revision !== body.expected) return fail(event, 409, 'stale_map', 'Карта изменилась');
+    const scope = body.scope;
+    const positions = body.positions;
+    const allowed = new Set(current.graph.nodes.map(node => node.id));
+    if (typeof scope !== 'string' || (scope !== 'root' && (!scope.startsWith('group:') || !allowed.has(scope.slice(6)))) ||
+        !positions || typeof positions !== 'object' || Array.isArray(positions)) {
+      return fail(event, 400, 'invalid_layout', 'Недопустимый уровень или раскладка');
+    }
+    const entries: [string, { x: number; y: number }][] = [];
+    for (const [node, raw] of Object.entries(positions)) {
+      const position = raw as { x?: unknown; y?: unknown } | null;
+      if (!allowed.has(node) || typeof position?.x !== 'number' || typeof position?.y !== 'number' ||
+          !Number.isFinite(position.x) || !Number.isFinite(position.y)) return fail(event, 400, 'invalid_layout', 'Недопустимые координаты');
+      entries.push([node, { x: position.x, y: position.y }]);
+    }
+    const { proposal } = prepareMapV2Proposal({
+      id: randomUUID(), operation: 'publish-layout', baseRevision: current.revision, author: access.login,
+      ...(typeof body.reviewer === 'string' ? { reviewer: body.reviewer } : {}),
+      draft: { ...current, actor: access.login, updatedAt: new Date().toISOString(),
+        layout: { ...current.layout, [scope]: Object.fromEntries(entries) } }
+    }, MAP_V2_TEMPLATES[current.kind], 'human', false);
+    if (!proposal) return fail(event, 422, 'reviewer_required', 'Выберите другого уполномоченного проверяющего');
+    return persist(proposal);
+  }
   const input = parseMapV2Input(body);
   if (typeof id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,79}$/.test(id) || !input) {
     return fail(event, 400, 'invalid_map_input', 'Нужны ID, название, тип, граф и ожидаемая ревизия');
@@ -51,7 +80,7 @@ export default defineEventHandler(async (event) => {
   const time = new Date().toISOString();
   const draft = operation === 'delete' && current
     ? { ...current, deletedAt: time, updatedAt: time, actor: access.login }
-    : { id, title: input.title, kind: input.kind, graph: input.graph, childLimit: input.childLimit,
+    : { ...current, id, title: input.title, kind: input.kind, graph: input.graph, childLimit: input.childLimit,
         templateId: input.kind, templateVersion: '1', actor: access.login, updatedAt: time };
   const { proposal, findings } = prepareMapV2Proposal({
     id: randomUUID(), operation, baseRevision: input.expected, author: access.login, draft,
