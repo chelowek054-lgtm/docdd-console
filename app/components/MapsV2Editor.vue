@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import type { MapV2Edge, MapV2Kind, MapV2Node } from '~~/server/lib/maps-v2/domain/graph';
 import { MAP_V2_TEMPLATES } from '~~/server/lib/maps-v2/domain/templates';
+import { readMapV2Slice } from '~~/server/lib/maps-v2/application/read-slice';
+import type { MapPositions } from '~/utils/map-layout-restore';
 
 const props = defineProps<{
   base: string;
   group?: string | undefined;
+  positions?: MapPositions | undefined;
   initial: { id: string; title: string; kind: MapV2Kind; childLimit: number; expected: number | null; nodes: MapV2Node[]; edges: MapV2Edge[] };
 }>();
 const emit = defineEmits<{ saved: []; cancel: [] }>();
@@ -25,6 +28,18 @@ const groupDescription = ref('');
 const kinds = Object.keys(MAP_V2_TEMPLATES) as MapV2Kind[];
 const rules = computed(() => MAP_V2_TEMPLATES[form.kind]);
 const visibleNodes = computed(() => form.nodes.filter(node => (node.parent || undefined) === props.group));
+const selectedNode = ref<MapV2Node>();
+const preview = computed(() => {
+  const nodes = form.nodes.filter(node => node.id.trim());
+  return readMapV2Slice({ nodes, edges: form.edges }, props.group);
+});
+function selectOnCanvas(id: string) {
+  selectedNode.value = visibleNodes.value.find(node => node.id === id);
+}
+function selectArea(ids: string[]) {
+  const chosen = new Set(ids);
+  selectedNodes.value = visibleNodes.value.filter(node => chosen.has(node.id));
+}
 const visibleEdges = computed(() => {
   const ids = new Set(visibleNodes.value.map(node => node.id));
   if (props.group) ids.add(props.group);
@@ -60,6 +75,23 @@ function removeNode(index: number) {
   if (!node) return;
   toggleNode(node, false);
   form.nodes.splice(index, 1);
+}
+async function proposeLayout(positions: MapPositions) {
+  if (busy.value || form.expected === null || !form.reviewer.trim()) {
+    message.value = 'Сначала сохраните карту и укажите проверяющего для раскладки.';
+    return;
+  }
+  busy.value = true;
+  try {
+    await $fetch(`${props.base}/proposals`, { method: 'POST', body: {
+      action: 'publish-layout', id: form.id, expected: form.expected, reviewer: form.reviewer.trim(),
+      scope: props.group ? `group:${props.group}` : 'root', positions
+    } });
+    message.value = 'Раскладка отправлена на подтверждение.';
+    emit('saved');
+  } catch {
+    message.value = 'Не удалось отправить раскладку. Проверьте ревизию и выбранного проверяющего.';
+  } finally { busy.value = false; }
 }
 async function save(action: 'save' | 'delete' = 'save') {
   busy.value = true;
@@ -98,6 +130,16 @@ function remove() {
       <UFormField label="Лимит группы"><UInput v-model.number="form.childLimit" type="number" min="1" required /></UFormField>
       <UFormField label="Логин проверяющего"><UInput v-model="form.reviewer" /></UFormField>
       <UButton type="submit" :loading="busy">Сохранить</UButton>
+    </div>
+    <div v-if="preview && preview.nodes.length" class="space-y-2">
+      <p class="text-sm text-muted">Shift + перетаскивание выделяет узлы рамкой. Щелчок по узлу открывает его поля.</p>
+      <MapsV2Canvas :slice="preview" :kind="form.kind" :map-id="'maps-v2:' + form.id" :view-id="'draft:' + (group ?? 'root')"
+        editing :positions="positions" @select="selectOnCanvas" @select-area="selectArea" @propose-layout="proposeLayout" />
+      <div v-if="selectedNode" class="flex flex-wrap gap-2">
+        <UFormField label="Название узла"><UInput v-model="selectedNode.title" /></UFormField>
+        <UFormField label="Описание узла"><UInput v-model="selectedNode.description" /></UFormField>
+        <UFormField label="Тип узла"><USelect v-model="selectedNode.type" :items="[...rules.nodeTypes]" /></UFormField>
+      </div>
     </div>
     <h2 class="font-medium">Узлы</h2>
     <div v-for="(node, i) in visibleNodes" :key="i" class="flex flex-wrap gap-2">

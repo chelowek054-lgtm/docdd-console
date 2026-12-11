@@ -13,6 +13,12 @@ const { data: queue, refresh: refreshQueue } = useFetch<{ proposals: { proposal:
   () => `${base.value}/proposals`
 );
 const shownReview = shallowRef<NonNullable<typeof queue.value>['proposals'][number]>();
+const reviewLayoutScope = computed(() => {
+  const item = shownReview.value;
+  if (item?.proposal.operation !== 'publish-layout') return undefined;
+  return Object.entries(item.proposal.draft.layout ?? {}).find(([scope, positions]) =>
+    JSON.stringify(positions) !== JSON.stringify(item.before?.layout?.[scope]))?.[0];
+});
 const reviewChanges = computed(() => {
   const item = shownReview.value;
   if (!item) return [];
@@ -34,6 +40,8 @@ const active = computed(() => {
 });
 const group = computed(() => typeof route.query.group === 'string' ? route.query.group : undefined);
 const slice = shallowRef<Slice>();
+const activeLayout = shallowRef<MapV2Revision['layout']>();
+const layoutScope = computed(() => group.value ? `group:${group.value}` : 'root');
 const connectivity = shallowRef<{ code: string; id?: string; message: string }[]>([]);
 const selected = ref('');
 const loading = ref(false);
@@ -106,6 +114,7 @@ watch([base, active, group], async ([url, map, scope], _, onCleanup) => {
   const controller = new AbortController();
   onCleanup(() => controller.abort());
   slice.value = undefined;
+  activeLayout.value = undefined;
   connectivity.value = [];
   fullyOpen.value = false;
   editor.value = undefined;
@@ -114,9 +123,10 @@ watch([base, active, group], async ([url, map, scope], _, onCleanup) => {
   loading.value = Boolean(map);
   if (!map) return;
   try {
-    const response = await $fetch<{ slice: Slice; findings?: typeof connectivity.value }>(`${url}/${encodeURIComponent(map.id)}`, { query: { group: scope }, signal: controller.signal });
+    const response = await $fetch<{ map: Pick<MapV2Revision, 'layout'>; slice: Slice; findings?: typeof connectivity.value }>(`${url}/${encodeURIComponent(map.id)}`, { query: { group: scope }, signal: controller.signal });
     if (!controller.signal.aborted) {
       slice.value = response.slice;
+      activeLayout.value = response.map.layout;
       connectivity.value = response.findings ?? [];
     }
   } catch {
@@ -137,7 +147,7 @@ watch([base, active, group], async ([url, map, scope], _, onCleanup) => {
       <UButton v-if="fullyOpen" variant="soft" @click="fullyOpen = false">Вернуться к уровню</UButton>
     </div>
     <p v-if="actionMessage" role="status">{{ actionMessage }}</p>
-    <MapsV2Editor v-if="editor" :key="editor.id" :base="base" :initial="editor" :group="editor.expected === null ? undefined : group"
+    <MapsV2Editor v-if="editor" :key="editor.id" :base="base" :initial="editor" :group="editor.expected === null ? undefined : group" :positions="activeLayout?.[layoutScope]"
       @cancel="editor = undefined" @saved="refresh(); refreshQueue()" />
     <section v-if="queue?.proposals.length" class="space-y-2">
       <h2 class="font-medium">Карты на подтверждение</h2>
@@ -150,12 +160,14 @@ watch([base, active, group], async ([url, map, scope], _, onCleanup) => {
         <div v-if="shownReview" class="grid gap-4 lg:grid-cols-2">
           <div>
             <h2>Было</h2>
-            <MapsV2Canvas v-if="shownReview.before" :slice="reviewSlice('before')" :kind="shownReview.before.kind" map-id="review-before" :view-id="shownReview.proposal.id" />
+            <MapsV2Canvas v-if="shownReview.before" :slice="reviewSlice('before')" :kind="shownReview.before.kind" map-id="review-before" :view-id="shownReview.proposal.id"
+              :positions="reviewLayoutScope ? shownReview.before.layout?.[reviewLayoutScope] : undefined" />
             <p v-else>{{ shownReview.stale ? 'Исходная ревизия устарела.' : 'Новая карта.' }}</p>
           </div>
           <div>
             <h2>Стало</h2>
-            <MapsV2Canvas v-if="shownReview.proposal.operation !== 'delete'" :slice="reviewSlice('after')" :kind="shownReview.proposal.draft.kind" map-id="review-after" :view-id="shownReview.proposal.id" />
+            <MapsV2Canvas v-if="shownReview.proposal.operation !== 'delete'" :slice="reviewSlice('after')" :kind="shownReview.proposal.draft.kind" map-id="review-after" :view-id="shownReview.proposal.id"
+              :positions="reviewLayoutScope ? shownReview.proposal.draft.layout?.[reviewLayoutScope] : undefined" />
             <p v-else>Карта будет скрыта.</p>
           </div>
           <ul v-if="!shownReview.stale && reviewChanges.length" class="space-y-1 text-sm lg:col-span-2" aria-label="Изменения графа">
@@ -184,6 +196,7 @@ watch([base, active, group], async ([url, map, scope], _, onCleanup) => {
         <UButton v-for="item in slice.trail" :key="item.id" :to="{ query: { map: active.id, group: item.id } }" variant="ghost">{{ item.title }}</UButton>
       </nav>
       <MapsV2Canvas :slice="fullyOpen && presentation ? fullSlice(presentation.graph) : slice" :kind="active.kind" :map-id="'maps-v2:' + active.id" :view-id="fullyOpen ? 'full' : group ?? 'root'"
+        :positions="fullyOpen ? undefined : activeLayout?.[layoutScope]"
         @select="selected = $event" @open="navigateTo({ query: { map: active.id, group: $event } })" />
       <aside v-if="detail" class="rounded-lg border border-default p-3">
         <h2 class="font-medium">{{ detail.title }}</h2>

@@ -18,6 +18,7 @@ export interface MapV2Revision {
   updatedAt: string;
   graph: MapV2Graph;
   deletedAt?: string;
+  layout?: Record<string, Record<string, { x: number; y: number }>>;
 }
 
 export interface MapV2Grant {
