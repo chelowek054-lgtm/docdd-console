@@ -1,0 +1,152 @@
+{
+  "id": "pilot-deep-research",
+  "kind": "custom",
+  "title": "Пилот · Deep Research",
+  "templateId": "pilot-deep-research",
+  "templateVersion": "1",
+  "childLimit": 13,
+  "revision": 1,
+  "actor": "Codex",
+  "updatedAt": "2026-12-11T00:00:00.000Z",
+  "graph": {
+    "nodes": [
+      {
+        "id": "question",
+        "type": "question",
+        "title": "Читаемость графов",
+        "description": "Что быстрее помогает проследить связь?"
+      },
+      {
+        "id": "claim",
+        "type": "claim",
+        "title": "Смысловые кластеры ускоряют поиск",
+        "description": "Утверждение ограничено экспериментальными заданиями.",
+        "parent": "question"
+      },
+      {
+        "id": "crossing",
+        "type": "claim",
+        "title": "Пересечения затрудняют чтение",
+        "description": "Гипотеза для проверки на больших картах проекта.",
+        "parent": "question"
+      },
+      {
+        "id": "library",
+        "type": "collection",
+        "title": "Библиотека свидетельств",
+        "description": "Статьи, связанные с исследовательским вопросом."
+      },
+      {
+        "id": "sharif",
+        "type": "paper",
+        "title": "Sharif & Maletic, 2010",
+        "description": "https://www.cs.kent.edu/~jmaletic/papers/ICSM10-Sharif.pdf — таблица IV.",
+        "parent": "library"
+      },
+      {
+        "id": "ware",
+        "type": "paper",
+        "title": "Ware и соавторы, 2002",
+        "description": "https://vislab-ccom.unh.edu/pdfs/GraphAesthetics.pdf — эксперимент по восприятию маршрутов.",
+        "parent": "library"
+      },
+      {
+        "id": "limit",
+        "type": "finding",
+        "title": "Малая выборка",
+        "description": "15 участников и четыре ограниченных задания.",
+        "parent": "library"
+      }
+    ],
+    "edges": [
+      {
+        "id": "sharif-evidence",
+        "type": "supports",
+        "from": "sharif",
+        "to": "claim",
+        "description": "Таблица IV показывает ускорение поиска ролей."
+      },
+      {
+        "id": "ware-evidence",
+        "type": "supports",
+        "from": "ware",
+        "to": "crossing",
+        "description": "Эксперимент связывает особенности рёбер с чтением путей."
+      },
+      {
+        "id": "sample-limit",
+        "type": "qualifies",
+        "from": "limit",
+        "to": "claim",
+        "description": "Результат требует проверки на иных задачах и читателях."
+      },
+      {
+        "id": "sharif-limit",
+        "type": "reports",
+        "from": "sharif",
+        "to": "limit",
+        "description": "Число участников указано в разделе Participants."
+      }
+    ]
+  },
+  "template": {
+    "title": "Пилот · Deep Research",
+    "nodes": [
+      {
+        "id": "group",
+        "title": "Группа",
+        "shape": "package",
+        "color": "#64748b"
+      },
+      {
+        "id": "question",
+        "title": "Вопрос",
+        "shape": "hexagon",
+        "color": "#9333ea"
+      },
+      {
+        "id": "claim",
+        "title": "Тезис",
+        "shape": "rect",
+        "color": "#2563eb"
+      },
+      {
+        "id": "collection",
+        "title": "Коллекция",
+        "shape": "package",
+        "color": "#64748b"
+      },
+      {
+        "id": "paper",
+        "title": "Публикация",
+        "shape": "note",
+        "color": "#0d9488"
+      },
+      {
+        "id": "finding",
+        "title": "Ограничение",
+        "shape": "diamond",
+        "color": "#b45309"
+      }
+    ],
+    "edges": [
+      {
+        "id": "supports",
+        "title": "Поддерживает",
+        "line": "solid"
+      },
+      {
+        "id": "qualifies",
+        "title": "Уточняет границы",
+        "line": "dotted"
+      },
+      {
+        "id": "reports",
+        "title": "Сообщает",
+        "line": "solid"
+      }
+    ],
+    "requireNodeDescriptions": true,
+    "requireEdgeDescriptions": true
+  }
+}

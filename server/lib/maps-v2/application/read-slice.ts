@@ -16,9 +16,16 @@ export function readMapV2Slice(graph: MapV2Graph, group?: string) {
     return result.reverse();
   };
   const trail = group === undefined ? [] : path(group);
-  const expandable = new Set(graph.nodes.flatMap(node => node.parent === undefined ? [] : [node.parent]));
-  const nodes = graph.nodes.filter(node => node.parent === group).map(node => ({ ...node, expandable: expandable.has(node.id) }));
-  const outside = new Map<string, MapV2Node>();
+  const childCounts = new Map<string, number>();
+  for (const node of graph.nodes) {
+    if (node.parent !== undefined) childCounts.set(node.parent, (childCounts.get(node.parent) ?? 0) + 1);
+  }
+  const nodes = graph.nodes.filter(node => node.parent === group).map(node => {
+    const childCount = childCounts.get(node.id) ?? 0;
+    return { ...node, childCount, expandable: childCount > 0 };
+  });
+  const outside = new Map<string, MapV2Node & { expandable: boolean; childCount: number }>();
+  const endpointTitles: Record<string, string> = Object.create(null);
   const edges = new Map<string, { from: string; to: string; type: string; members: MapV2Edge[] }>();
   const paths = new Map(graph.nodes.map(node => [node.id, path(node.id)]));
   function endpoint(id: string) {
@@ -32,11 +39,18 @@ export function readMapV2Slice(graph: MapV2Graph, group?: string) {
     const a = endpoint(edge.from);
     const b = endpoint(edge.to);
     if (!a || !b || (!a.internal && !b.internal) || a.node.id === b.node.id) continue;
-    for (const end of [a, b]) if (!end.internal) outside.set(end.node.id, end.node);
+    for (const end of [a, b]) if (!end.internal) {
+      const childCount = childCounts.get(end.node.id) ?? 0;
+      outside.set(end.node.id, { ...end.node, childCount, expandable: childCount > 0 });
+    }
+    for (const id of [edge.from, edge.to]) {
+      const title = byId.get(id)?.title;
+      if (title !== undefined) endpointTitles[id] = title;
+    }
     const key = JSON.stringify([a.node.id, b.node.id, edge.type]);
     const line = edges.get(key) ?? { from: a.node.id, to: b.node.id, type: edge.type, members: [] };
     line.members.push(edge);
     edges.set(key, line);
   }
-  return { trail, nodes, outside: [...outside.values()], edges: [...edges.values()] };
+  return { trail, nodes, outside: [...outside.values()], edges: [...edges.values()], endpointTitles };
 }

@@ -29,6 +29,7 @@ const props = defineProps<{
   viewId?: string;
   mapId?: string;
   frameTitle?: string;
+  endpointTitles?: Record<string, string> | undefined;
   frameHierarchy?: { id: string; title: string; parent?: string; external?: boolean }[];
   indicators?: Record<string, { children?: number; incoming?: number; outgoing?: number; muted?: boolean; expandable?: boolean }>;
 }>();
@@ -95,6 +96,14 @@ const standard = computed(() => {
 const mapTitle = computed(() => props.template === 'domain' || props.template === 'sysdesign'
   ? t('maps.v.' + props.template) : standard.value.title);
 const shapes = computed(() => new Map(standard.value.nodeKinds.map((kind) => [kind.id, kind.shape])));
+const nodeStyles = computed(() => new Map(props.notation?.nodes.map(node => [node.id, node])));
+function textBox(kind: string) {
+  const shape = shapes.value.get(kind);
+  const safeInset = shape === 'diamond' ? 65 : shape === 'cloud' ? 46
+    : shape === 'circle' ? 39 : shape === 'hexagon' ? 30 : shape === 'note' ? 27 : 14;
+  const padding = Math.max(safeInset, safeInset + 12 + (nodeStyles.value.get(kind)?.padding ?? 0));
+  return { insetInline: `${padding}px`, top: shape === 'person' ? '22px' : '10px', bottom: '6px' };
+}
 const route = useRoute();
 const router = useRouter();
 const groupKey = computed(() => 'group-' + props.template);
@@ -117,7 +126,7 @@ const renderedStorageKey = ref('');
 type NodePosition = FlowNode['position'];
 type Viewport = NodePosition & { zoom: number };
 const { state: shared, pending: sharedPending, publishing, issue: presentationIssue, load, publish } =
-  useSharedMapLayout(projectId, logicalMap);
+  useSharedMapLayout(projectId, computed(() => props.reviewLayout ? '' : logicalMap.value));
 const sharedPositions = computed(() => props.initialPositions ?? (props.reviewLayout ? undefined : shared.value?.views[viewKey.value]));
 function readLayout(): { positions?: MapPositions; viewport?: Viewport; exact?: boolean; automatic?: boolean } {
   try {
@@ -151,7 +160,11 @@ const selectedNode = ref<string>();
 const selectedEdge = ref<string>();
 const detail = computed(() => props.nodes.find((node) => node.id === selectedNode.value));
 const link = computed(() => lines.value.find((edge) => edge.id === selectedEdge.value));
-const titleOf = computed(() => new Map(props.nodes.map((node) => [node.id, node.title ?? node.id])));
+const titleOf = computed(() => new Map([
+  ...Object.entries(props.endpointTitles ?? {}),
+  ...props.nodes.map(node => [node.id, node.title ?? node.id] as const)
+]));
+const endpointTitle = (id: string) => titleOf.value.get(id) ?? id;
 function clearSelection() {
   selectedNode.value = undefined;
   selectedEdge.value = undefined;
@@ -168,7 +181,7 @@ function enter(id?: string) {
 }
 function pickNode(id: string) {
   emit('select', id);
-  if (props.projected) return;
+  if (props.projected && !props.notation) return;
   clearSelection();
   selectedNode.value = id;
 }
@@ -211,6 +224,7 @@ const bidirectional = (edge: FlowRelation) =>
 const lineLevels = computed(() => [...new Set(props.edges.map(linkLevel))].sort((a, b) => a - b));
 const lineTypes = computed(() => [...new Set(props.edges.map(linkType))]);
 function lineTypeTitle(type: string) {
+  if (props.notation) return standard.value.edgeKinds.find((kind) => kind.id === type)?.title ?? type;
   if (props.projected) return t('mapGraph.projectedLink.' + type);
   return standard.value.edgeKinds.find((kind) => kind.id === type)?.title ?? type;
 }
@@ -228,6 +242,16 @@ const lines = computed(() => simpleMapLines(
   (edge) => edge.members.reduce((count, member) => count + (member.count ?? 1), 0),
   (edge) => Math.min(...edge.members.map(linkLevel))
 ));
+const hoveredEdge = ref('');
+function relationLabel(members: FlowRelation[]) {
+  const types = [...new Set(members.map(member => lineTypeTitle(member.type)))];
+  if (members.length === 1) {
+    const text = members[0]?.summary?.trim() || types[0] || '';
+    return text.length > 36 ? text.slice(0, 35) + '…' : text;
+  }
+  const label = types.slice(0, 2).join(' / ');
+  return `${label}${types.length > 2 ? '…' : ''} · ${members.length}`;
+}
 const graph = computed(() => {
   const ids = new Set(visibleNodes.value.map((node) => node.id));
   return {
@@ -280,7 +304,7 @@ async function publishLayout() {
   }
 }
 function compactFrame(id: string) {
-  const nodes = compactMapFrame(frameNodes.value, placed.value, externalNodes.value, fullLines.value, id);
+  const nodes = compactMapFrame(frameNodes.value, placed.value, externalNodes.value, fullLines.value, id, Boolean(props.notation));
   if (nodes !== placed.value) storePositions(nodes);
 }
 function startFrameDrag(event: PointerEvent, id: string) {
@@ -320,7 +344,8 @@ const canvasNodes = computed(() => [
   })
 ]);
 const arrange = (nodes: FlowNode[], balanceOverview: boolean) =>
-  spaceMapGroups(frameNodes.value, nodes, externalNodes.value, fullLines.value, balanceOverview);
+  spaceMapGroups(frameNodes.value, nodes, externalNodes.value, fullLines.value, balanceOverview,
+    props.notation ? { x: 120, y: 48 } : undefined);
 const edges = computed(() => {
   const nodes = new Map(canvasNodes.value.map((node) => [node.id, node]));
   return lines.value.flatMap((line) => {
@@ -330,13 +355,21 @@ const edges = computed(() => {
     const { width, opacity } = mapLinkAppearance(line.level, false);
     const stroke = `color-mix(in srgb, var(--ui-text) ${opacity * 100}%, transparent)`;
     const marker = { type: MarkerType.ArrowClosed, color: stroke, width: 8, height: 8, markerUnits: 'userSpaceOnUse' as const };
+    const members = line.members.flatMap(item => item.members);
+    const summary = props.notation && (members.length > 1 || members.some(member =>
+      (member.originalFrom ?? member.from) !== member.from || (member.originalTo ?? member.to) !== member.to));
+    const lineStyle = summary ? 'dashed' : props.notation?.edges.find(item => item.id === line.members[0]?.type)?.line;
+    const caption = relationLabel(members);
+    const label = props.notation
+      ? lines.value.length <= 9 || hoveredEdge.value === line.id || selectedEdge.value === line.id ? caption : undefined
+      : line.count > 1 ? String(line.count) : undefined;
     return [{
       id: line.id, source: line.from, target: line.to, sourceHandle, targetHandle, type: 'straight',
       markerEnd: marker, ...(line.twoWay ? { markerStart: marker } : {}),
-      style: { stroke, strokeWidth: width,
-        strokeDasharray: props.notation?.edges.find(item => item.id === line.members[0]?.type)?.line === 'dashed' ? '7 5'
-          : props.notation?.edges.find(item => item.id === line.members[0]?.type)?.line === 'dotted' ? '2 4' : undefined },
-      ...(line.count > 1 ? { label: String(line.count) } : {})
+      interactionWidth: props.notation ? 22 : 15,
+      ...(props.notation ? { ariaLabel: `${endpointTitle(line.from)} → ${endpointTitle(line.to)}. ${caption}` } : {}),
+      style: { stroke, strokeWidth: width, strokeDasharray: lineStyle === 'dashed' ? '7 5' : lineStyle === 'dotted' ? '2 4' : undefined },
+      ...(label ? { label } : {})
     }];
   });
 });
@@ -361,7 +394,7 @@ watch([graph, resetVersion, storageKey, sharedPositions], async ([value], _, onC
   onCleanup(() => { current = false; });
   const nodes = props.frameHierarchy && value.nodes.length > 150
     ? seedGroupedMapLayout(value.nodes, frameNodes.value)
-    : await layoutWithElk(elk, value.nodes, value.edges, 90);
+    : await layoutWithElk(elk, value.nodes, value.edges, props.notation ? 132 : 90);
   const { positions, exact, automatic } = readLayout();
   if (current) {
     drag = undefined;
@@ -382,7 +415,7 @@ watch([graph, resetVersion, storageKey, sharedPositions], async ([value], _, onC
 <template>
   <div ref="fullscreenRoot" data-map-fullscreen :data-map-expanded="fullscreen ? '' : undefined"
     :class="fullscreen ? 'fixed inset-0 z-[60] flex flex-col bg-default p-3' : undefined">
-    <MapNotation :template="template" />
+    <MapNotation :template="template" :visual-standard="notation ? standard : undefined" />
     <div v-if="projected" data-map-depth-target><slot name="navigation" /></div>
     <MapGraphNavigation v-else :title="mapTitle" :trail="trail" :max-depth="scope.maxDepth" :depth="scope.level"
       @enter="enter" @update:depth="depth = $event" />
@@ -414,7 +447,7 @@ watch([graph, resetVersion, storageKey, sharedPositions], async ([value], _, onC
       <UButton v-if="placed.length" size="xs" variant="ghost" :icon="fullscreen ? 'i-lucide-minimize' : 'i-lucide-maximize'"
         :aria-pressed="fullscreen" @click="toggleFullscreen">{{ t(fullscreen ? 't83.m2.fs.exit' : 't83.m2.fs.enter') }}</UButton>
       <span v-if="orphanCount" class="text-xs text-warning">{{ t('mapGraph.orphans', { n: orphanCount }) }}</span>
-      <UPopover v-if="projectId" :portal="false">
+      <UPopover v-if="projectId && !reviewLayout" :portal="false">
         <UButton size="xs" variant="ghost" icon="i-lucide-history">{{ t('mapGraph.history') }}</UButton>
         <template #content>
           <div class="w-72 space-y-2 p-3">
@@ -435,18 +468,26 @@ watch([graph, resetVersion, storageKey, sharedPositions], async ([value], _, onC
       <slot name="toolbar" />
     </div>
     <div class="relative isolate overflow-hidden rounded-lg border border-default"
-      :class="fullscreen ? 'min-h-0 flex-1' : ['aspect-video min-h-64 w-full max-h-[75vh]', !projected && (detail || link) && '2xl:pr-80']">
+      :class="[fullscreen ? 'min-h-0 flex-1' : 'aspect-video min-h-64 w-full max-h-[75vh]', (detail || link) && (notation ? 'md:pr-80' : !projected && '2xl:pr-80')]">
       <aside v-if="detail || link" class="absolute inset-y-0 right-0 z-20 w-full max-w-xs overflow-auto border-l border-default bg-default p-3" :aria-label="t('mapGraph.inspector')">
         <UButton class="float-right" icon="i-lucide-x" :aria-label="t('mapGraph.close')" variant="ghost" @click="clearSelection" />
         <template v-if="detail">
-          <h3 class="font-semibold">{{ detail.title ?? detail.id }}</h3>
+          <h3 class="pr-8 font-semibold">{{ detail.title ?? detail.id }}</h3>
+          <p v-if="notation" class="mt-1 text-xs text-muted">{{ nodeStyles.get(detail.kind ?? '')?.title || detail.kind }}<template v-if="indicators[detail.id]?.muted"> · Внешний</template></p>
           <p class="mt-2 text-sm">{{ detail.summary || t('mapGraph.noSummary') }}</p>
-          <UButton v-if="scope.groups.has(detail.id) && detail.id !== open" class="mt-2" @click="enter(detail.id)">{{ t('mapGraph.open') }}</UButton>
+          <UButton v-if="canOpenNode(detail.id) && detail.id !== open && !selectArea" class="mt-2" @click="openNode(detail.id)">{{ t('mapGraph.open') }}</UButton>
           <slot name="node-details" :node="detail" />
         </template>
-        <ul v-else-if="link" class="space-y-2 pr-8 text-sm">
-          <li v-for="(member, index) in link.members.flatMap((item) => item.members)" :key="index">{{ titleOf.get(member.from) ?? member.from }} → {{ titleOf.get(member.to) ?? member.to }} · {{ member.summary || member.type }}</li>
-        </ul>
+        <template v-else-if="link">
+          <h3 class="pr-8 font-semibold">{{ endpointTitle(link.from) }} {{ link.twoWay ? '↔' : '→' }} {{ endpointTitle(link.to) }}</h3>
+          <ul class="mt-3 space-y-3 text-sm">
+            <li v-for="(member, index) in link.members.flatMap(item => item.members)" :key="index" class="border-t border-default pt-2">
+              <p class="font-medium">{{ lineTypeTitle(member.type) }}</p>
+              <p class="text-muted">{{ endpointTitle(member.originalFrom ?? member.from) }} → {{ endpointTitle(member.originalTo ?? member.to) }}</p>
+              <p v-if="member.summary">{{ member.summary }}</p>
+            </li>
+          </ul>
+        </template>
       </aside>
       <VueFlow v-if="placed.length"
         :class="{ 'maps-v2-area-selection': selectArea }"
@@ -454,6 +495,7 @@ watch([graph, resetVersion, storageKey, sharedPositions], async ([value], _, onC
         :selection-key-code="selectArea ? undefined : false"
         @selection-end="selectArea && emit('selectArea', getSelectedNodes.map(node => node.id))"
         @node-click="activateNode($event.node.id)" @edge-click="pickEdge($event.edge)"
+        @edge-mouse-enter="hoveredEdge = $event.edge.id" @edge-mouse-leave="hoveredEdge = ''"
         @node-double-click="inspectOnClick && canOpenNode($event.node.id) && openNode($event.node.id)"
         @pane-click="clearSelection(); emit('clear')"
         @node-drag-stop="savePosition($event.node)"
@@ -492,11 +534,15 @@ watch([graph, resetVersion, storageKey, sharedPositions], async ([value], _, onC
             <svg viewBox="0 0 100 60" preserveAspectRatio="none" aria-hidden="true" class="pointer-events-none absolute inset-0 -z-10 size-full overflow-visible">
               <path :d="MAP_SHAPES[shapes.get(data.kind) ?? 'rounded']" fill="var(--ui-bg)" :stroke="data.color" stroke-width="2" vector-effect="non-scaling-stroke" />
             </svg>
-            <p class="flex items-center gap-1 text-xs" :style="{ color: data.color }">
-              <UIcon :name="data.icon" /> {{ indicators[id]?.children ? t('mapGraph.groupKind') : data.kindTitle }}
+            <div :class="notation ? 'pointer-events-none absolute flex min-w-0 flex-col justify-center overflow-hidden text-center' : ''" :style="notation ? textBox(data.kind) : undefined">
+            <p :class="notation ? 'truncate text-[11px] leading-4 text-muted' : 'flex items-center gap-1 text-xs'" :style="notation ? undefined : { color: data.color }">
+              <UIcon v-if="!notation" :name="data.icon" /> {{ notation || !indicators[id]?.children ? data.kindTitle : t('mapGraph.groupKind') }}
+              <span v-if="notation && indicators[id]?.muted">· Внешний</span>
+              <span v-if="notation && indicators[id]?.expandable"> · ↳ {{ indicators[id]?.children }}</span>
             </p>
-            <p class="line-clamp-2 font-medium" :title="data.title">{{ data.title }}</p>
-            <p v-if="indicators[id]?.children !== undefined" class="text-xs text-muted">{{ indicators[id]?.children }} · ↓{{ indicators[id]?.incoming ?? 0 }} ↑{{ indicators[id]?.outgoing ?? 0 }}</p>
+            <p class="line-clamp-2 break-words font-medium" :class="notation && 'text-sm leading-4'" :title="data.title">{{ data.title }}</p>
+            <p v-if="!notation && indicators[id]?.children !== undefined" class="text-xs text-muted">{{ indicators[id]?.children }} · ↓{{ indicators[id]?.incoming ?? 0 }} ↑{{ indicators[id]?.outgoing ?? 0 }}</p>
+            </div>
             <Handle id="in" type="target" :position="Position.Left" />
             <Handle id="out" type="source" :position="Position.Right" />
             <Handle id="out-left" type="source" :position="Position.Left" />

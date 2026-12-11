@@ -4,6 +4,8 @@ import type { NodeKind } from '../../server/lib/map-core';
 export const MAP_SHAPES: Record<NodeKind['shape'], string> = {
   rounded: 'M7 1 H93 Q99 1 99 8 V52 Q99 59 93 59 H7 Q1 59 1 52 V8 Q1 1 7 1 Z',
   rect: 'M1 1 H99 V59 H1 Z',
+  circle: 'M2 30 A48 29 0 1 0 98 30 A48 29 0 1 0 2 30 Z',
+  diamond: 'M50 1 L99 30 L50 59 L1 30 Z',
   note: 'M1 1 H84 L99 15 V59 H1 Z M84 1 V15 H99',
   hexagon: 'M10 1 H90 L99 30 L90 59 H10 L1 30 Z',
   person: 'M40 20 C34 18 35 1 50 1 C65 1 66 18 60 20 C80 20 97 23 99 32 V59 H1 V32 C3 23 20 20 40 20 Z',

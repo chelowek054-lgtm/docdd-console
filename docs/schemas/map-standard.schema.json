@@ -33,7 +33,7 @@
       "properties": {
         "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
         "title": { "type": "string" },
-        "shape": { "enum": ["rounded", "rect", "person", "cylinder", "queue", "package", "cloud", "hexagon", "note"] },
+        "shape": { "enum": ["rounded", "rect", "person", "cylinder", "queue", "package", "cloud", "hexagon", "note", "circle", "diamond"] },
         "color": { "type": "string", "pattern": "^map-[a-z-]+$", "description": "Имя цветового токена, а не цвет: значение зависит от темы." },
         "icon": { "type": "string", "pattern": "^i-" },
         "container": { "type": "boolean" }

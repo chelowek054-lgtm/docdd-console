@@ -1,8 +1,10 @@
 import type { MapV2TemplateRules } from './graph';
 
-export const MAP_V2_SHAPES = ['rounded', 'rect', 'person', 'cylinder', 'queue', 'package', 'cloud', 'hexagon', 'note'] as const;
+export const MAP_V2_SHAPES = ['rounded', 'rect', 'person', 'cylinder', 'queue', 'package', 'cloud', 'hexagon', 'note', 'circle', 'diamond'] as const;
 type Shape = typeof MAP_V2_SHAPES[number];
-export interface MapV2NodeStyle { id: string; title: string; color: string; shape: Shape }
+export interface MapV2NodeStyle { id: string; title: string; color: string; shape: Shape; padding?: number }
+export const MAP_V2_PADDING_MIN = -12;
+export const MAP_V2_PADDING_MAX = 32;
 export interface MapV2EdgeStyle { id: string; title: string; line: 'solid' | 'dashed' | 'dotted' }
 export interface MapV2TemplateDefinition {
   title: string;
@@ -34,7 +36,11 @@ export function parseMapV2Template(value: unknown): MapV2TemplateDefinition | nu
     const shape = MAP_V2_SHAPES.find(candidate => candidate === item.shape);
     if (!named(item) || !shape || typeof item.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(item.color)
         || nodes.some(node => node.id === item.id)) return null;
-    nodes.push({ id: item.id, title: item.title, shape, color: item.color });
+    const padding = item.padding;
+    if (padding !== undefined && (typeof padding !== 'number' || !Number.isInteger(padding) ||
+        padding < MAP_V2_PADDING_MIN || padding > MAP_V2_PADDING_MAX)) return null;
+    nodes.push({ id: item.id, title: item.title, shape, color: item.color,
+      ...(padding === undefined ? {} : { padding }) });
   }
   for (const raw of input.edges) {
     const item = row(raw);

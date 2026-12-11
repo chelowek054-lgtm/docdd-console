@@ -5,7 +5,7 @@ import type { MapV2Proposal } from '~~/server/lib/maps-v2/application/proposals'
 import { MAP_V2_CHANGE_LABEL, mapsV2Diff } from '~/utils/maps-v2-diff';
 
 type Slice = NonNullable<ReturnType<typeof readMapV2Slice>>;
-interface Entry { id: string; title: string; kind: string }
+interface Entry { id: string; title: string; kind: MapV2Revision['kind'] }
 const route = useRoute();
 const base = computed(() => `/api/projects/${encodeURIComponent(String(route.params.id))}/maps-v2`);
 const { data: index, status: listStatus, error: listError, refresh } = useFetch<{ maps: Entry[]; canCreate: boolean; canEditTemplate: boolean }>(base);
@@ -45,12 +45,10 @@ const activeTemplate = shallowRef<MapV2Revision['template']>();
 const templateEditor = shallowRef<MapV2Revision>();
 const layoutScope = computed(() => group.value ? `group:${group.value}` : 'root');
 const connectivity = shallowRef<{ code: string; id?: string; message: string }[]>([]);
-const selected = ref('');
 const loading = ref(false);
 const mounted = ref(false);
 onMounted(() => { mounted.value = true });
 const error = ref('');
-const detail = computed(() => [...(slice.value?.nodes ?? []), ...(slice.value?.outside ?? [])].find(node => node.id === selected.value));
 async function loadFull() {
   const map = active.value;
   if (!map) return;
@@ -87,8 +85,9 @@ async function accept() {
 }
 function fullSlice(graph: MapV2Revision['graph']): Slice {
   return {
-    trail: [], outside: [], nodes: graph.nodes.map(node => ({ ...node, expandable: false })),
-    edges: graph.edges.map(edge => ({ from: edge.from, to: edge.to, type: edge.type, members: [edge] }))
+    trail: [], outside: [], nodes: graph.nodes.map(node => ({ ...node, expandable: false, childCount: 0 })),
+    edges: graph.edges.map(edge => ({ from: edge.from, to: edge.to, type: edge.type, members: [edge] })),
+    endpointTitles: Object.fromEntries(graph.nodes.map(node => [node.id, node.title]))
   };
 }
 function reviewSlice(side: 'before' | 'after'): Slice {
@@ -125,7 +124,6 @@ watch([mounted, base, active, group], async ([ready, url, map, scope], _, onClea
   connectivity.value = [];
   fullyOpen.value = false;
   editor.value = undefined;
-  selected.value = '';
   error.value = '';
   loading.value = Boolean(map);
   if (!map) return;
@@ -173,12 +171,14 @@ watch([mounted, base, active, group], async ([ready, url, map, scope], _, onClea
           <div>
             <h2>Было</h2>
             <MapsV2Canvas v-if="shownReview.before" :slice="reviewSlice('before')" :kind="shownReview.before.kind" map-id="review-before" :view-id="shownReview.proposal.id"
+              :notation="shownReview.before.template"
               :positions="reviewLayoutScope ? shownReview.before.layout?.[reviewLayoutScope] : undefined" />
             <p v-else>{{ shownReview.stale ? 'Исходная ревизия устарела.' : 'Новая карта.' }}</p>
           </div>
           <div>
             <h2>Стало</h2>
             <MapsV2Canvas v-if="shownReview.proposal.operation !== 'delete'" :slice="reviewSlice('after')" :kind="shownReview.proposal.draft.kind" map-id="review-after" :view-id="shownReview.proposal.id"
+              :notation="shownReview.proposal.draft.template"
               :positions="reviewLayoutScope ? shownReview.proposal.draft.layout?.[reviewLayoutScope] : undefined" />
             <p v-else>Карта будет скрыта.</p>
           </div>
@@ -209,13 +209,7 @@ watch([mounted, base, active, group], async ([ready, url, map, scope], _, onClea
       </nav>
       <MapsV2Canvas :slice="fullyOpen && presentation ? fullSlice(presentation.graph) : slice" :kind="active.kind" :map-id="'maps-v2:' + active.id" :view-id="fullyOpen ? 'full' : group ?? 'root'"
         :positions="fullyOpen ? undefined : activeLayout?.[layoutScope]" :notation="activeTemplate"
-        @select="selected = $event" @open="navigateTo({ query: { map: active.id, group: $event } })" />
-      <aside v-if="detail" class="rounded-lg border border-default p-3">
-        <h2 class="font-medium">{{ detail.title }}</h2>
-        <p>{{ detail.description }}</p>
-        <UButton v-if="slice.nodes.some(node => node.id === detail?.id && node.expandable)"
-          :to="{ query: { map: active.id, group: detail.id } }" variant="soft">Открыть группу</UButton>
-      </aside>
+        @open="navigateTo({ query: { map: active.id, group: $event } })" />
     </template>
   </section>
 </template>

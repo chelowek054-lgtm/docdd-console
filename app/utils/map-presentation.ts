@@ -239,14 +239,15 @@ export function frameCollision(all: FlowCapability[], nodes: FlowNode[], externa
 }
 
 export function compactMapFrame(all: FlowCapability[], nodes: FlowNode[], external: ReadonlySet<string>,
-  links: readonly { from: string; to: string }[], id: string) {
+  links: readonly { from: string; to: string }[], id: string, readable = false) {
   const frames = mapFrames(all, nodes, external);
   const frame = frames.find((box) => box.id === id);
   if (!frame) return nodes;
   const members = frameMembers(all, id, external);
   const subtree = [{ id, title: frame.title }, ...all.filter((node) => members.has(node.id))];
   const inside = nodes.filter((node) => members.has(node.id));
-  const choices = [spaceMapGroups(subtree, inside, external, links, false, { x: 20, y: ITEM_GAP })];
+  const gaps = readable ? { x: 92, y: 44 } : { x: 20, y: ITEM_GAP };
+  const choices = readable ? [] : [spaceMapGroups(subtree, inside, external, links, false, gaps)];
   const blocks = all.filter((node) => node.parent === id && members.has(node.id)).flatMap((node) => {
     const box = frames.find((item) => item.id === node.id);
     const card = inside.find((item) => item.id === node.id);
@@ -262,9 +263,31 @@ export function compactMapFrame(all: FlowCapability[], nodes: FlowNode[], extern
   if (blocks.length >= 2) {
     const byRow = [...blocks].sort((a, b) => a.top - b.top || a.left - b.left);
     const byColumn = [...blocks].sort((a, b) => a.left - b.left || a.top - b.top);
-    const gridWidths = new Set([1, Math.ceil(Math.sqrt(blocks.length)), blocks.length]);
+    const center = (box: { top: number; bottom: number }) => (box.top + box.bottom) / 2;
+    const blockByNode = new Map(blocks.flatMap(block => [[block.id, block] as const, ...block.nodes.map(node => [node.id, block] as const)]));
+    const outsideY = new Map(nodes.map(node => [node.id, node.position.y + NODE_HEIGHT / 2]));
+    const neighbors = new Map<string, number[]>();
+    for (const { from, to } of links) {
+      for (const [source, target] of [[from, to], [to, from]] as const) {
+        const block = blockByNode.get(source);
+        const other = blockByNode.get(target);
+        const y = other ? center(other) : outsideY.get(target);
+        if (!block || block === other || y === undefined) continue;
+        const positions = neighbors.get(block.id) ?? [];
+        positions.push(y);
+        neighbors.set(block.id, positions);
+      }
+    }
+    const preferredY = (block: typeof blocks[number]) => {
+      const positions = neighbors.get(block.id);
+      return positions ? positions.reduce((sum, y) => sum + y, 0) / positions.length : center(block);
+    };
+    const byNeighbors = [...blocks].sort((a, b) => preferredY(a) - preferredY(b) || a.left - b.left);
+    const gridWidths = readable ? Array.from({ length: Math.min(blocks.length, 6) - 1 }, (_, index) => index + 2)
+      .filter(columns => columns < blocks.length || blocks.length <= 3)
+      : new Set([1, Math.ceil(Math.sqrt(blocks.length)), blocks.length]);
     for (const columns of gridWidths) {
-      for (const order of [byRow, byColumn]) {
+      for (const order of readable ? [byRow, byColumn, byNeighbors] : [byRow, byColumn]) {
         const widths = Array.from({ length: columns }, (_, column) =>
           Math.max(...order.filter((_, i) => i % columns === column).map((box) => box.right - box.left)));
         let y = 0;
@@ -276,9 +299,9 @@ export function compactMapFrame(all: FlowCapability[], nodes: FlowNode[], extern
             aligned.push(...box.nodes.map((node) => ({
               ...node, position: { x: node.position.x + x - box.left, y: node.position.y + y - box.top }
             })));
-            x += widths[column]! + ITEM_GAP;
+            x += widths[column]! + (readable ? gaps.x : ITEM_GAP);
           }
-          y += Math.max(...row.map((box) => box.bottom - box.top)) + ITEM_GAP;
+          y += Math.max(...row.map((box) => box.bottom - box.top)) + gaps.y;
         }
         if (aligned.length === inside.length) choices.push(aligned);
       }
@@ -303,10 +326,12 @@ export function compactMapFrame(all: FlowCapability[], nodes: FlowNode[], extern
   }
   const baseline = readability(nodes);
   let bestArea = area(frame);
+  let bestScore = baseline;
   let best = nodes;
   for (const compacted of choices) {
     const nextFrame = mapFrames(subtree, compacted, external).find((box) => box.id === id);
-    if (!nextFrame || area(nextFrame) >= bestArea) continue;
+    if (!nextFrame || area(nextFrame) > (readable ? area(frame) : bestArea) ||
+        (!readable && area(nextFrame) === bestArea)) continue;
     const byId = new Map(compacted.map((node) => [node.id, node.position]));
     const next = nodes.map((node) => {
       const position = byId.get(node.id);
@@ -317,7 +342,11 @@ export function compactMapFrame(all: FlowCapability[], nodes: FlowNode[], extern
     if (frameCollision(all, next, external)) continue;
     const score = readability(next);
     if (score.crossings > baseline.crossings || score.obstructions > baseline.obstructions) continue;
+    if (readable && (score.obstructions > bestScore.obstructions ||
+        (score.obstructions === bestScore.obstructions && (score.crossings > bestScore.crossings ||
+          (score.crossings === bestScore.crossings && area(nextFrame) >= bestArea))))) continue;
     bestArea = area(nextFrame);
+    bestScore = score;
     best = next;
   }
   return best;

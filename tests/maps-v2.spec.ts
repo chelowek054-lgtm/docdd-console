@@ -75,7 +75,8 @@ it('keeps external branch summaries and original edge details in a slice', () =>
     edges: [{ id: 'r', from: 'a1', to: 'b1', type: 'uses', description: 'Boundary link' }]
   };
   expect(readMapV2Slice(graph, 'a')).toMatchObject({
-    nodes: [{ id: 'a1' }], outside: [{ id: 'b' }],
+    nodes: [{ id: 'a1' }], outside: [{ id: 'b', expandable: true, childCount: 1 }],
+    endpointTitles: { a1: 'A1', b1: 'B1' },
     edges: [{ from: 'a1', to: 'b', members: [{ id: 'r', description: 'Boundary link' }] }]
   });
   expect(readMapV2Slice(graph, 'unknown')).toBeNull();

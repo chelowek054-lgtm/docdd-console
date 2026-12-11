@@ -88,7 +88,7 @@ test('selects and edits nodes, reviews a team layout, and previews template chan
   const preview = template.locator('svg[aria-label="Предпросмотр формы"] path').first();
   const before = await preview.getAttribute('d');
   await template.getByLabel('Форма', { exact: true }).first().click();
-  await page.getByRole('option', { name: 'package', exact: true }).click();
+  await page.getByRole('option', { name: 'circle', exact: true }).click();
   await expect(preview).not.toHaveAttribute('d', before ?? '');
   await template.getByLabel('Цвет', { exact: true }).first().fill('#aa3377');
   await expect(preview).toHaveAttribute('stroke', '#aa3377');

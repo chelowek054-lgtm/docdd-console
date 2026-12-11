@@ -21,3 +21,11 @@ it('accepts known SVG shapes and rejects raw markup and duplicate types', () => 
   expect(parseMapV2Template({ ...template, nodes: [{ ...template.nodes[0], shape: '<svg />' }] })).toBeNull();
   expect(parseMapV2Template({ ...template, nodes: [...template.nodes, ...template.nodes] })).toBeNull();
 });
+
+it('preserves a signed text padding and rejects unsupported offsets', () => {
+  const withPadding = (padding: number) => ({ ...template, nodes: [{ ...template.nodes[0], padding }] });
+  expect(parseMapV2Template(withPadding(-12))?.nodes[0]?.padding).toBe(-12);
+  expect(parseMapV2Template(withPadding(32))?.nodes[0]?.padding).toBe(32);
+  expect(parseMapV2Template(withPadding(-13))).toBeNull();
+  expect(parseMapV2Template(withPadding(0.5))).toBeNull();
+});
