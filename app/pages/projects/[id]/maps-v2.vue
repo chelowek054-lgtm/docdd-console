@@ -47,6 +47,8 @@ const layoutScope = computed(() => group.value ? `group:${group.value}` : 'root'
 const connectivity = shallowRef<{ code: string; id?: string; message: string }[]>([]);
 const selected = ref('');
 const loading = ref(false);
+const mounted = ref(false);
+onMounted(() => { mounted.value = true });
 const error = ref('');
 const detail = computed(() => [...(slice.value?.nodes ?? []), ...(slice.value?.outside ?? [])].find(node => node.id === selected.value));
 async function loadFull() {
@@ -112,7 +114,8 @@ function reviewSlice(side: 'before' | 'after'): Slice {
   };
 }
 
-watch([base, active, group], async ([url, map, scope], _, onCleanup) => {
+watch([mounted, base, active, group], async ([ready, url, map, scope], _, onCleanup) => {
+  if (!ready) return;
   const controller = new AbortController();
   onCleanup(() => controller.abort());
   slice.value = undefined;
@@ -147,9 +150,9 @@ watch([base, active, group], async ([url, map, scope], _, onCleanup) => {
     <h1 class="text-xl font-semibold">Карты V2</h1>
     <div class="flex flex-wrap gap-2">
       <UButton v-if="index?.canCreate" @click="editor = { id: '', title: '', kind: 'custom', childLimit: 13, expected: null, nodes: [], edges: [] }">Новая карта</UButton>
-      <UButton v-if="active" variant="soft" @click="edit">Редактировать</UButton>
-      <UButton v-if="active && index?.canEditTemplate" variant="soft" @click="async () => { templateEditor = await loadFull() }">Редактировать шаблон</UButton>
-      <UButton v-if="active && !fullyOpen" variant="soft" @click="full">Показать всю карту</UButton>
+      <UButton v-if="active" :disabled="!slice" variant="soft" @click="edit">Редактировать</UButton>
+      <UButton v-if="active && index?.canEditTemplate" :disabled="!slice" variant="soft" @click="async () => { templateEditor = await loadFull() }">Редактировать шаблон</UButton>
+      <UButton v-if="active && !fullyOpen" :disabled="!slice" variant="soft" @click="full">Показать всю карту</UButton>
       <UButton v-if="fullyOpen" variant="soft" @click="fullyOpen = false">Вернуться к уровню</UButton>
     </div>
     <p v-if="actionMessage" role="status">{{ actionMessage }}</p>
@@ -160,7 +163,7 @@ watch([base, active, group], async ([url, map, scope], _, onCleanup) => {
       @cancel="editor = undefined" @saved="refresh(); refreshQueue()" />
     <section v-if="queue?.proposals.length" class="space-y-2">
       <h2 class="font-medium">Карты на подтверждение</h2>
-      <UButton v-for="item in queue.proposals" :key="item.proposal.id" variant="soft" @click="shownReview = item">
+      <UButton v-for="item in queue.proposals" :key="item.proposal.id" :disabled="!mounted" variant="soft" @click="shownReview = item">
         Просмотреть изменения · {{ item.proposal.draft.title }}
       </UButton>
     </section>

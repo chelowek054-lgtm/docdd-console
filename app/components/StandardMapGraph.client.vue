@@ -449,8 +449,9 @@ watch([graph, resetVersion, storageKey, sharedPositions], async ([value], _, onC
         </ul>
       </aside>
       <VueFlow v-if="placed.length"
+        :class="{ 'maps-v2-area-selection': selectArea }"
         :id="flowId" :nodes="canvasNodes" :edges="edges" :nodes-connectable="false" :nodes-draggable="true" :elements-selectable="selectArea ?? false"
-        :selection-key-code="selectArea ? 'Shift' : false"
+        :selection-key-code="selectArea ? undefined : false"
         @selection-end="selectArea && emit('selectArea', getSelectedNodes.map(node => node.id))"
         @node-click="activateNode($event.node.id)" @edge-click="pickEdge($event.edge)"
         @node-double-click="inspectOnClick && canOpenNode($event.node.id) && openNode($event.node.id)"
@@ -511,4 +512,5 @@ watch([graph, resetVersion, storageKey, sharedPositions], async ([value], _, onC
 <style scoped>
 :deep(.vue-flow__edge-textbg) { fill: var(--ui-bg); }
 :deep(.vue-flow__edge-text) { fill: var(--ui-text); }
+.maps-v2-area-selection :deep(.vue-flow__nodesselection-rect) { pointer-events: none; }
 </style>

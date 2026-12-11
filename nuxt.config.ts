@@ -56,7 +56,7 @@ export default defineNuxtConfig({
     }],
     storage: {
       // Список проектов — единственные собственные данные приложения.
-      data: { driver: 'fs', base: './.data' }
+      data: { driver: 'fs', base: process.env['DOCDD_DATA_DIR'] ?? './.data' }
     }
   },
 
