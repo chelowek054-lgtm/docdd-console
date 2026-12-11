@@ -303,9 +303,20 @@ async function publishLayout() {
     saveLayout(viewport ? { viewport } : {});
   }
 }
-function compactFrame(id: string) {
+const compactStatus = ref('');
+watch(storageKey, () => { compactStatus.value = '' });
+async function compactFrame(id: string) {
   const nodes = compactMapFrame(frameNodes.value, placed.value, externalNodes.value, fullLines.value, id, Boolean(props.notation));
-  if (nodes !== placed.value) storePositions(nodes);
+  if (nodes === placed.value) {
+    if (props.notation) compactStatus.value = t('mapGraph.compactUnchanged');
+    return;
+  }
+  storePositions(nodes);
+  if (props.notation) {
+    compactStatus.value = t('mapGraph.compactApplied');
+    await nextTick();
+    void fitView({ padding: 0.15 });
+  }
 }
 function startFrameDrag(event: PointerEvent, id: string) {
   if (event.button !== 0 || drag) return;
@@ -466,6 +477,7 @@ watch([graph, resetVersion, storageKey, sharedPositions], async ([value], _, onC
         </template>
       </UPopover>
       <slot name="toolbar" />
+      <span v-if="compactStatus" role="status" class="text-xs text-muted">{{ compactStatus }}</span>
     </div>
     <div class="relative isolate overflow-hidden rounded-lg border border-default"
       :class="[fullscreen ? 'min-h-0 flex-1' : 'aspect-video min-h-64 w-full max-h-[75vh]', (detail || link) && (notation ? 'md:pr-80' : !projected && '2xl:pr-80')]">

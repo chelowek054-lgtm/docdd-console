@@ -5,6 +5,8 @@ export const pages2: Record<string, string> = {
   'mapGraph.visibleLevels': 'Показать уровней',
   'mapGraph.fit': 'Вписать в экран',
   'mapGraph.compactGroup': 'Уплотнить группу',
+  'mapGraph.compactApplied': 'Узлы группы перестроены',
+  'mapGraph.compactUnchanged': 'Раскладка группы не изменилась',
   'mapGraph.history': 'История карты',
   'mapGraph.historyEmpty': 'Пока нет изменений',
   'mapGraph.history.layout': 'Сохранена раскладка',
