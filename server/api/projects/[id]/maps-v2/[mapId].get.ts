@@ -1,6 +1,6 @@
 import { defineEventHandler, getQuery, getRouterParam } from 'h3';
 
-import { lintMapV2, MAP_V2_TEMPLATES, mapV2Files, readMapV2Slice } from '../../../../lib/maps-v2';
+import { lintMapV2, MAP_V2_TEMPLATES, mapV2Files, mapV2TemplateRules, readMapV2Slice } from '../../../../lib/maps-v2';
 import { fail } from '../../../../utils/http';
 import { mapsV2Access } from '../../../../utils/maps-v2-access';
 import { findProject } from '../../../../utils/projects';
@@ -24,5 +24,5 @@ export default defineEventHandler(async (event) => {
   if (query.view === 'full') return { map, graph };
   const slice = readMapV2Slice(graph, query.group);
   if (!slice) return fail(event, 404, 'group_not_found', 'Группа не найдена');
-  return { map, slice, findings: lintMapV2(graph, MAP_V2_TEMPLATES[map.kind], 'update', map.childLimit) };
+  return { map, slice, findings: lintMapV2(graph, map.template ? mapV2TemplateRules(map.template) : MAP_V2_TEMPLATES[map.kind], 'update', map.childLimit) };
 });

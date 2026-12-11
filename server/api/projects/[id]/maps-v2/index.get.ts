@@ -12,5 +12,5 @@ export default defineEventHandler(async (event) => {
   const maps = mapV2Files(project.root).list()
     .filter(map => !map.deletedAt && access.allows(map.id, 'read'))
     .map(({ id, title, kind, templateId, templateVersion, revision }) => ({ id, title, kind, templateId, templateVersion, revision }));
-  return { maps, canCreate: access.canCreate };
+  return { maps, canCreate: access.canCreate, canEditTemplate: access.senior && !access.agent };
 });

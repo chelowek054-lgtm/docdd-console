@@ -5,6 +5,7 @@ import { dirname } from 'node:path';
 import { resolveInside } from '../../paths';
 import type { MapV2Graph, MapV2Kind } from '../domain/graph';
 import type { MapV2Proposal } from '../application/proposals';
+import type { MapV2TemplateDefinition } from '../domain/template-definition';
 
 export interface MapV2Revision {
   id: string;
@@ -18,6 +19,7 @@ export interface MapV2Revision {
   updatedAt: string;
   graph: MapV2Graph;
   deletedAt?: string;
+  template?: MapV2TemplateDefinition;
   layout?: Record<string, Record<string, { x: number; y: number }>>;
 }
 

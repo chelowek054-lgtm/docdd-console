@@ -13,6 +13,7 @@ import { mapScope } from '~/utils/map-scope';
 import { boundedMapLevels } from '~/utils/map-levels';
 import { MAP_SHAPES } from '~/utils/map-shapes';
 import { restoreMapPositions, type MapPositions } from '~/utils/map-layout-restore';
+import type { MapV2TemplateDefinition } from '~~/server/lib/maps-v2/domain/template-definition';
 
 const props = defineProps<{
   template: string;
@@ -24,6 +25,7 @@ const props = defineProps<{
   selectArea?: boolean;
   reviewLayout?: boolean;
   initialPositions?: MapPositions | undefined;
+  notation?: MapV2TemplateDefinition | undefined;
   viewId?: string;
   mapId?: string;
   frameTitle?: string;
@@ -80,7 +82,16 @@ defineExpose({
   editorPositions: () => Object.fromEntries(placed.value.map(({ id, position }) => [id, position]))
 });
 const mode = useColorMode();
-const standard = computed(() => standardFor(props.template)!.standard);
+const standard = computed(() => {
+  const base = standardFor(props.template)!.standard;
+  const notation = props.notation;
+  if (!notation) return base;
+  return {
+    ...base, title: notation.title,
+    nodeKinds: notation.nodes.map(node => ({ ...node, icon: 'i-lucide-circle' })),
+    edgeKinds: notation.edges.map(edge => ({ ...edge, head: 'arrow' as const, label: 'optional' as const }))
+  };
+});
 const mapTitle = computed(() => props.template === 'domain' || props.template === 'sysdesign'
   ? t('maps.v.' + props.template) : standard.value.title);
 const shapes = computed(() => new Map(standard.value.nodeKinds.map((kind) => [kind.id, kind.shape])));
@@ -220,7 +231,11 @@ const lines = computed(() => simpleMapLines(
 const graph = computed(() => {
   const ids = new Set(visibleNodes.value.map((node) => node.id));
   return {
-    nodes: visibleNodes.value.map((node) => flowNode(node, standard.value, mode.value === 'dark' ? 'dark' : 'light')),
+    nodes: visibleNodes.value.map((node) => {
+      const card = flowNode(node, standard.value, mode.value === 'dark' ? 'dark' : 'light');
+      const style = props.notation?.nodes.find(item => item.id === node.kind);
+      return style ? { ...card, data: { ...card.data, color: style.color } } : card;
+    }),
     edges: fullLines.value.filter((line) => ids.has(line.from) && ids.has(line.to))
       .map((line) => ({ id: line.id, source: line.from, target: line.to }))
   };
@@ -318,7 +333,9 @@ const edges = computed(() => {
     return [{
       id: line.id, source: line.from, target: line.to, sourceHandle, targetHandle, type: 'straight',
       markerEnd: marker, ...(line.twoWay ? { markerStart: marker } : {}),
-      style: { stroke, strokeWidth: width },
+      style: { stroke, strokeWidth: width,
+        strokeDasharray: props.notation?.edges.find(item => item.id === line.members[0]?.type)?.line === 'dashed' ? '7 5'
+          : props.notation?.edges.find(item => item.id === line.members[0]?.type)?.line === 'dotted' ? '2 4' : undefined },
       ...(line.count > 1 ? { label: String(line.count) } : {})
     }];
   });
