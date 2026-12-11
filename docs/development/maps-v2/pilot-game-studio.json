@@ -1,0 +1,157 @@
+{
+  "id": "pilot-game-studio",
+  "kind": "custom",
+  "title": "Пилот · Игровая студия",
+  "templateId": "pilot-game-studio",
+  "templateVersion": "1",
+  "childLimit": 13,
+  "revision": 1,
+  "actor": "Codex",
+  "updatedAt": "2026-12-11T00:00:00.000Z",
+  "graph": {
+    "nodes": [
+      {
+        "id": "coast",
+        "type": "region",
+        "title": "Побережье",
+        "description": "Первая глава приключения."
+      },
+      {
+        "id": "dock",
+        "type": "place",
+        "title": "Старая пристань",
+        "description": "Начальная локация героя.",
+        "parent": "coast"
+      },
+      {
+        "id": "keeper",
+        "type": "character",
+        "title": "Смотритель",
+        "description": "Выдаёт задание о погасшем маяке.",
+        "parent": "coast"
+      },
+      {
+        "id": "beacon-quest",
+        "type": "quest",
+        "title": "Зажечь маяк",
+        "description": "Найти топливо и восстановить свет.",
+        "parent": "coast"
+      },
+      {
+        "id": "archipelago",
+        "type": "region",
+        "title": "Архипелаг",
+        "description": "Открывается после восстановления навигации."
+      },
+      {
+        "id": "landing",
+        "type": "place",
+        "title": "Островная бухта",
+        "description": "Первая доступная локация архипелага.",
+        "parent": "archipelago"
+      },
+      {
+        "id": "fuel",
+        "type": "item",
+        "title": "Масло для лампы",
+        "description": "Предмет, необходимый для запуска маяка.",
+        "parent": "coast"
+      }
+    ],
+    "edges": [
+      {
+        "id": "dock-keeper",
+        "type": "hosts",
+        "from": "dock",
+        "to": "keeper",
+        "description": "Смотритель встречает героя на старой пристани."
+      },
+      {
+        "id": "keeper-quest",
+        "type": "offers",
+        "from": "keeper",
+        "to": "beacon-quest",
+        "description": "Передаёт герою задание."
+      },
+      {
+        "id": "quest-fuel",
+        "type": "requires",
+        "from": "beacon-quest",
+        "to": "fuel",
+        "description": "Для завершения нужно масло."
+      },
+      {
+        "id": "quest-unlocks",
+        "type": "unlocks",
+        "from": "beacon-quest",
+        "to": "landing",
+        "description": "Возвращение света делает путь в бухту доступным."
+      }
+    ]
+  },
+  "template": {
+    "title": "Пилот · Игровая студия",
+    "nodes": [
+      {
+        "id": "group",
+        "title": "Группа",
+        "shape": "package",
+        "color": "#64748b"
+      },
+      {
+        "id": "region",
+        "title": "Глава",
+        "shape": "package",
+        "color": "#b45309"
+      },
+      {
+        "id": "place",
+        "title": "Локация",
+        "shape": "hexagon",
+        "color": "#0d9488"
+      },
+      {
+        "id": "character",
+        "title": "Персонаж",
+        "shape": "person",
+        "color": "#2563eb"
+      },
+      {
+        "id": "quest",
+        "title": "Квест",
+        "shape": "rounded",
+        "color": "#9333ea"
+      },
+      {
+        "id": "item",
+        "title": "Предмет",
+        "shape": "note",
+        "color": "#b45309"
+      }
+    ],
+    "edges": [
+      {
+        "id": "hosts",
+        "title": "Содержит",
+        "line": "solid"
+      },
+      {
+        "id": "offers",
+        "title": "Предлагает",
+        "line": "solid"
+      },
+      {
+        "id": "requires",
+        "title": "Требует",
+        "line": "solid"
+      },
+      {
+        "id": "unlocks",
+        "title": "Открывает",
+        "line": "solid"
+      }
+    ],
+    "requireNodeDescriptions": true,
+    "requireEdgeDescriptions": true
+  }
+}

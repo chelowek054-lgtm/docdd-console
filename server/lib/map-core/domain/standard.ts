@@ -3,7 +3,7 @@
  * линией; из него строится легенда и по нему судит линтер. Проект переопределяет стандарт по частям
  * (`extends`): названное меняется, остальное берётся из встроенного.
  */
-export type NodeShape = 'rounded' | 'rect' | 'person' | 'cylinder' | 'queue' | 'package' | 'cloud' | 'hexagon' | 'note';
+export type NodeShape = 'rounded' | 'rect' | 'person' | 'cylinder' | 'queue' | 'package' | 'cloud' | 'hexagon' | 'note' | 'circle' | 'diamond';
 export type EdgeLine = 'solid' | 'dashed' | 'dotted';
 export type EdgeHead = 'arrow' | 'open' | 'none';
 /** `required` — подпись обязательна; `format` — обязательна и называет формат данных; `optional` — по желанию. */

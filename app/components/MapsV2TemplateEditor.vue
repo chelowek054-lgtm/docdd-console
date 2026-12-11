@@ -1,18 +1,12 @@
 <script setup lang="ts">
-import { MAP_V2_SHAPES, type MapV2TemplateDefinition } from '~~/server/lib/maps-v2/domain/template-definition';
-import { MAP_V2_TEMPLATES } from '~~/server/lib/maps-v2/domain/templates';
+import { MAP_V2_PADDING_MAX, MAP_V2_PADDING_MIN, MAP_V2_SHAPES, type MapV2TemplateDefinition } from '~~/server/lib/maps-v2/domain/template-definition';
+import { MAP_V2_NOTATION } from '~~/server/lib/maps-v2/domain/templates';
 import type { MapV2Revision } from '~~/server/lib/maps-v2/infrastructure/files';
 import { MAP_SHAPES } from '~/utils/map-shapes';
 
 const props = defineProps<{ base: string; map: MapV2Revision }>();
 const emit = defineEmits<{ saved: []; close: [] }>();
-const rules = MAP_V2_TEMPLATES[props.map.kind];
-const initial: MapV2TemplateDefinition = props.map.template ?? {
-  title: props.map.title,
-  nodes: rules.nodeTypes.map(id => ({ id, title: id, color: '#4267a5', shape: 'rounded' })),
-  edges: rules.edgeTypes.map(id => ({ id, title: id, line: 'solid' })),
-  requireNodeDescriptions: false, requireEdgeDescriptions: false
-};
+const initial: MapV2TemplateDefinition = props.map.template ?? MAP_V2_NOTATION[props.map.kind];
 const form = reactive({ ...initial, nodes: initial.nodes.map(node => ({ ...node })), edges: initial.edges.map(edge => ({ ...edge })) });
 const busy = ref(false);
 const error = ref('');
@@ -43,6 +37,8 @@ async function save() {
       <UInput v-model="node.id" aria-label="ID типа узла" required />
       <UInput v-model="node.title" aria-label="Название типа узла" required />
       <USelect v-model="node.shape" :items="[...MAP_V2_SHAPES]" aria-label="Форма" />
+      <UInput type="number" :model-value="node.padding ?? 0" :min="MAP_V2_PADDING_MIN" :max="MAP_V2_PADDING_MAX"
+        aria-label="Дополнительный отступ текста, px" @update:model-value="node.padding = Number($event)" />
       <input v-model="node.color" type="color" aria-label="Цвет">
       <svg viewBox="0 0 100 60" width="56" height="34" aria-label="Предпросмотр формы">
         <path :d="MAP_SHAPES[node.shape]" fill="var(--ui-bg)" :stroke="node.color" stroke-width="2" />

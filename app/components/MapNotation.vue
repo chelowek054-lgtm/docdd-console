@@ -1,21 +1,22 @@
 <script setup lang="ts">
-import { legendOf, standardFor, tokenColor } from '~~/server/lib/map-core';
+import { legendOf, standardFor, tokenColor, type MapStandard } from '~~/server/lib/map-core';
+import { MAP_SHAPES } from '~/utils/map-shapes';
 
 /**
  * «Обозначения» карты (R-0143, A-0010 п. 4–6): легенда из стандарта типа, а не из кода компонента —
  * новый шаблон приносит свой стандарт и интерфейс не правит. Цвета — токены, значение по теме.
  * Свёрнуто по умолчанию: нужно, когда читаешь карту впервые.
  */
-const props = defineProps<{ template: string }>();
+const props = defineProps<{ template: string; visualStandard?: MapStandard | undefined }>();
 const { t } = useT();
 const colorMode = useColorMode();
 
-const standard = computed(() => standardFor(props.template)?.standard ?? null);
+const standard = computed(() => props.visualStandard ?? standardFor(props.template)?.standard ?? null);
 const rows = computed(() => (standard.value ? legendOf(standard.value) : []));
 const theme = computed(() => (colorMode.value === 'dark' ? 'dark' : 'light'));
-const color = (name?: string) => (name ? tokenColor(name, theme.value) ?? undefined : undefined);
+const color = (name?: string) => name?.startsWith('#') ? name : name ? tokenColor(name, theme.value) ?? undefined : undefined;
 const DASH: Record<string, string | undefined> = { solid: undefined, dashed: '6 4', dotted: '2 3' };
-const open = ref(false);
+const open = ref(Boolean(props.visualStandard));
 </script>
 
 <template>
@@ -25,11 +26,16 @@ const open = ref(false);
       {{ t('maps.notation.title', { title: standard.title }) }}
     </button>
     <div v-if="open" class="mt-2 space-y-2 ds-card p-2">
-      <p class="text-muted">{{ standard.question }}. {{ t('maps.notation.sources') }}: {{ standard.sources.map((item) => item.name).join('; ') }}.</p>
+      <p v-if="!visualStandard" class="text-muted">{{ standard.question }}. {{ t('maps.notation.sources') }}: {{ standard.sources.map((item) => item.name).join('; ') }}.</p>
       <div class="flex flex-wrap gap-x-4 gap-y-1">
         <span v-for="row in rows.filter((item) => item.kind === 'node')" :key="`n-${row.id}`" class="flex items-center gap-1">
-          <span class="inline-block h-3 w-1.5 rounded-sm" :style="{ backgroundColor: color(row.color) }" />
-          <UIcon v-if="row.icon" :name="row.icon" class="size-3.5" :style="{ color: color(row.color) }" />
+          <svg v-if="visualStandard && row.shape" width="22" height="14" viewBox="0 0 100 60" aria-hidden="true">
+            <path :d="MAP_SHAPES[row.shape]" fill="var(--ui-bg)" :stroke="color(row.color)" stroke-width="1.5" vector-effect="non-scaling-stroke" />
+          </svg>
+          <template v-else>
+            <span class="inline-block h-3 w-1.5 rounded-sm" :style="{ backgroundColor: color(row.color) }" />
+            <UIcon v-if="row.icon" :name="row.icon" class="size-3.5" :style="{ color: color(row.color) }" />
+          </template>
           {{ row.title }}
         </span>
       </div>
@@ -44,6 +50,7 @@ const open = ref(false);
           {{ row.title }}<span v-if="row.label === 'format'" class="text-muted"> · {{ t('maps.notation.format') }}</span><span v-else-if="row.label === 'required'" class="text-muted"> · {{ t('maps.notation.label') }}</span>
         </span>
       </div>
+      <p v-if="visualStandard" class="text-muted">Пунктир с числом обозначает сводку связей. Стрелка показывает направление, её подпись — смысл. Внешние узлы помечены текстом.</p>
     </div>
   </div>
 </template>

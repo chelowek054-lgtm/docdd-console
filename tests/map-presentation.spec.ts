@@ -143,3 +143,20 @@ it('reflows staggered cards into an aligned column even when their horizontal ra
   expect(packed.map((node) => node.position.x)).toEqual([0, 0, 0, 0]);
   expect(packed.map((node) => node.position.y)).toEqual([0, 98, 196, 294]);
 });
+
+it('packs a Maps V2 group across rows and columns while leaving external cards in place', () => {
+  const standard = standardFor('sysdesign')!.standard;
+  const children = ['a', 'b', 'c', 'd', 'e', 'f'].map(id => ({ id, parent: 'group' }));
+  const outside = { id: 'outside' };
+  const data = [{ id: 'group' }, ...children, outside];
+  const nodes = [...children, outside].map((node, i) => ({
+    ...flowNode(node, standard, 'light'), position: { x: i * 500, y: i * 190 }
+  }));
+  const external = new Set(['outside']);
+  const packed = compactMapFrame(data, nodes, external, [], 'group', true);
+  const members = packed.slice(0, 6);
+  expect(new Set(members.map(node => node.position.x)).size).toBeGreaterThan(1);
+  expect(new Set(members.map(node => node.position.y)).size).toBeGreaterThan(1);
+  expect(packed.at(-1)).toBe(nodes.at(-1));
+  expect(frameCollision(data, packed, external)).toBe(false);
+});

@@ -1,0 +1,112 @@
+{
+  "id": "codebase",
+  "kind": "codebase",
+  "title": "Кодовая база · Maps V2",
+  "templateId": "codebase",
+  "templateVersion": "1",
+  "childLimit": 13,
+  "revision": 1,
+  "actor": "Codex",
+  "updatedAt": "2026-12-11T00:00:00.000Z",
+  "graph": {
+    "nodes": [
+      {
+        "id": "ui",
+        "type": "module",
+        "title": "Клиент Maps V2",
+        "description": "Загружает карты и показывает граф и сравнение."
+      },
+      {
+        "id": "page",
+        "type": "file",
+        "title": "Страница карт",
+        "description": "app/pages/projects/[id]/maps-v2.vue",
+        "parent": "ui"
+      },
+      {
+        "id": "canvas",
+        "type": "file",
+        "title": "Холст V2",
+        "description": "app/components/MapsV2Canvas.vue",
+        "parent": "ui"
+      },
+      {
+        "id": "api",
+        "type": "module",
+        "title": "API карт",
+        "description": "HTTP-операции Maps V2."
+      },
+      {
+        "id": "proposals",
+        "type": "file",
+        "title": "API предложений",
+        "description": "server/api/projects/[id]/maps-v2/proposals/index.post.ts",
+        "parent": "api"
+      },
+      {
+        "id": "domain",
+        "type": "module",
+        "title": "Правила и хранение",
+        "description": "Срезы, приёмка и файловые ревизии Maps V2."
+      },
+      {
+        "id": "slice",
+        "type": "file",
+        "title": "Проекция уровня",
+        "description": "server/lib/maps-v2/application/read-slice.ts",
+        "parent": "domain"
+      },
+      {
+        "id": "review",
+        "type": "file",
+        "title": "Приёмка предложений",
+        "description": "server/lib/maps-v2/application/proposals.ts",
+        "parent": "domain"
+      },
+      {
+        "id": "files",
+        "type": "file",
+        "title": "Файловые ревизии",
+        "description": "server/lib/maps-v2/infrastructure/files.ts",
+        "parent": "domain"
+      }
+    ],
+    "edges": [
+      {
+        "id": "client-post",
+        "type": "calls",
+        "from": "page",
+        "to": "proposals",
+        "description": "Страница отправляет создание или приёмку предложения через HTTP."
+      },
+      {
+        "id": "draw",
+        "type": "calls",
+        "from": "page",
+        "to": "canvas",
+        "description": "Страница монтирует компонент холста для просмотра и сравнения."
+      },
+      {
+        "id": "projection",
+        "type": "imports",
+        "from": "canvas",
+        "to": "slice",
+        "description": "Холст использует тип результата проекции уровня."
+      },
+      {
+        "id": "review-rules",
+        "type": "calls",
+        "from": "proposals",
+        "to": "review",
+        "description": "Обработчик проверяет возможность принять предложение."
+      },
+      {
+        "id": "save-revision",
+        "type": "calls",
+        "from": "proposals",
+        "to": "files",
+        "description": "Обработчик применяет принятую ревизию к хранилищу."
+      }
+    ]
+  }
+}

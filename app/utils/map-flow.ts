@@ -9,6 +9,7 @@ import { blockText, tokenColor, type MapStandard } from '../../server/lib/map-co
 export interface FlowCapability { id: string; title?: string; summary?: string; parent?: string; kind?: string; status?: string }
 export interface FlowRelation {
   from: string; to: string; type: string; summary?: string; filterType?: string; count?: number;
+  originalFrom?: string; originalTo?: string;
 }
 
 export interface FlowNodeData {
