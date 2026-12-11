@@ -137,7 +137,7 @@ watch([base, active, group], async ([url, map, scope], _, onCleanup) => {
       <UButton v-if="fullyOpen" variant="soft" @click="fullyOpen = false">Вернуться к уровню</UButton>
     </div>
     <p v-if="actionMessage" role="status">{{ actionMessage }}</p>
-    <MapsV2Editor v-if="editor" :key="editor.id" :base="base" :initial="editor"
+    <MapsV2Editor v-if="editor" :key="editor.id" :base="base" :initial="editor" :group="editor.expected === null ? undefined : group"
       @cancel="editor = undefined" @saved="refresh(); refreshQueue()" />
     <section v-if="queue?.proposals.length" class="space-y-2">
       <h2 class="font-medium">Карты на подтверждение</h2>

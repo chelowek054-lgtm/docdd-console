@@ -4,6 +4,7 @@ import { MAP_V2_TEMPLATES } from '~~/server/lib/maps-v2/domain/templates';
 
 const props = defineProps<{
   base: string;
+  group?: string | undefined;
   initial: { id: string; title: string; kind: MapV2Kind; childLimit: number; expected: number | null; nodes: MapV2Node[]; edges: MapV2Edge[] };
 }>();
 const emit = defineEmits<{ saved: []; cancel: [] }>();
@@ -23,6 +24,15 @@ const groupTitle = ref('');
 const groupDescription = ref('');
 const kinds = Object.keys(MAP_V2_TEMPLATES) as MapV2Kind[];
 const rules = computed(() => MAP_V2_TEMPLATES[form.kind]);
+const visibleNodes = computed(() => form.nodes.filter(node => (node.parent || undefined) === props.group));
+const visibleEdges = computed(() => {
+  const ids = new Set(visibleNodes.value.map(node => node.id));
+  if (props.group) ids.add(props.group);
+  return form.edges.filter(edge => !edge.from || !edge.to || ids.has(edge.from) || ids.has(edge.to));
+});
+function addNode() {
+  form.nodes.push({ id: '', title: '', type: 'group', ...(props.group ? { parent: props.group } : {}) });
+}
 function toggleNode(node: MapV2Node, checked: boolean | 'indeterminate') {
   selectedNodes.value = checked === true
     ? [...selectedNodes.value, node] : selectedNodes.value.filter(item => item !== node);
@@ -90,7 +100,7 @@ function remove() {
       <UButton type="submit" :loading="busy">Сохранить</UButton>
     </div>
     <h2 class="font-medium">Узлы</h2>
-    <div v-for="(node, i) in form.nodes" :key="i" class="flex flex-wrap gap-2">
+    <div v-for="(node, i) in visibleNodes" :key="i" class="flex flex-wrap gap-2">
       <UCheckbox :model-value="selectedNodes.includes(node)" :aria-label="`Выбрать узел ${node.title || i + 1}`"
         @update:model-value="toggleNode(node, $event)" />
       <UInput v-model="node.id" aria-label="ID узла" placeholder="ID" required />
@@ -98,9 +108,9 @@ function remove() {
       <USelect v-model="node.type" :items="[...rules.nodeTypes]" aria-label="Тип узла" />
       <UInput v-model="node.parent" aria-label="Родитель" placeholder="ID группы" />
       <UInput v-model="node.description" aria-label="Описание узла" placeholder="Описание" />
-      <UButton type="button" variant="ghost" @click="removeNode(i)">Убрать узел</UButton>
+      <UButton type="button" variant="ghost" @click="removeNode(form.nodes.indexOf(node))">Убрать узел</UButton>
     </div>
-    <UButton type="button" variant="soft" @click="form.nodes.push({ id: '', title: '', type: 'group' })">Добавить узел</UButton>
+    <UButton type="button" variant="soft" @click="addNode">Добавить узел</UButton>
     <div v-if="selectedNodes.length >= 2" class="flex flex-wrap gap-2">
       <UInput v-model="groupId" aria-label="ID группы" placeholder="ID группы" />
       <UInput v-model="groupTitle" aria-label="Название группы" placeholder="Название группы" />
@@ -108,13 +118,13 @@ function remove() {
       <UButton type="button" variant="soft" @click="groupSelection">Объединить выбранные узлы</UButton>
     </div>
     <h2 class="font-medium">Связи</h2>
-    <div v-for="(edge, i) in form.edges" :key="i" class="flex flex-wrap gap-2">
+    <div v-for="(edge, i) in visibleEdges" :key="i" class="flex flex-wrap gap-2">
       <UInput v-model="edge.id" aria-label="ID связи" placeholder="ID" required />
       <UInput v-model="edge.from" aria-label="Откуда" placeholder="Откуда" required />
       <UInput v-model="edge.to" aria-label="Куда" placeholder="Куда" required />
       <USelect v-model="edge.type" :items="[...rules.edgeTypes]" aria-label="Тип связи" />
       <UInput v-model="edge.description" aria-label="Описание связи" placeholder="Описание" />
-      <UButton type="button" variant="ghost" @click="form.edges.splice(i, 1)">Убрать связь</UButton>
+      <UButton type="button" variant="ghost" @click="form.edges.splice(form.edges.indexOf(edge), 1)">Убрать связь</UButton>
     </div>
     <UButton type="button" variant="soft" @click="form.edges.push({ id: '', from: '', to: '', type: rules.edgeTypes[0] ?? '' })">Добавить связь</UButton>
     <p v-if="message" role="status">{{ message }}</p>
