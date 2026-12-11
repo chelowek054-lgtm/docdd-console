@@ -5,6 +5,8 @@ export const pages2: Record<string, string> = {
   'mapGraph.visibleLevels': 'Levels to show',
   'mapGraph.fit': 'Fit to screen',
   'mapGraph.compactGroup': 'Compact group',
+  'mapGraph.compactApplied': 'Group nodes rearranged',
+  'mapGraph.compactUnchanged': 'Group layout did not change',
   'mapGraph.history': 'Map history',
   'mapGraph.historyEmpty': 'No changes yet',
   'mapGraph.history.layout': 'Layout saved',

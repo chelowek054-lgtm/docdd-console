@@ -224,13 +224,16 @@ export function frameMembers(all: FlowCapability[], id: string, external: Readon
   }).map((node) => node.id));
 }
 
-export function frameCollision(all: FlowCapability[], nodes: FlowNode[], external: ReadonlySet<string>) {
+export function frameCollision(
+  all: FlowCapability[], nodes: FlowNode[], external: ReadonlySet<string>, changedFrames?: ReadonlySet<string>
+) {
   const frames = mapFrames(all, nodes, external);
   const membersByFrame = new Map(frames.map((frame) => [frame.id, frameMembers(all, frame.id, external)]));
   const bounds = nodes.map(({ id, position: { x, y } }) => ({
     id, left: x, top: y, right: x + NODE_WIDTH, bottom: y + NODE_HEIGHT
   }));
   return frames.some((frame) => {
+    if (changedFrames && !changedFrames.has(frame.id)) return false;
     const members = membersByFrame.get(frame.id);
     return [...frames, ...bounds].some((box) => box.id !== frame.id && !members?.has(box.id) &&
       !membersByFrame.get(box.id)?.has(frame.id) &&
@@ -324,24 +327,50 @@ export function compactMapFrame(all: FlowCapability[], nodes: FlowNode[], extern
     }
     return { crossings: crossingCount(segments), obstructions };
   }
-  const baseline = readability(nodes);
-  let bestArea = area(frame);
-  let bestScore = baseline;
+  const baseline = readable ? undefined : readability(nodes);
+  let bestArea = readable ? Infinity : area(frame);
+  let bestScore = { crossings: Infinity, obstructions: Infinity };
   let best = nodes;
+  const stationary = nodes.filter(node => !members.has(node.id));
+  const stationaryFrames = frames.filter(box => box.id !== id && !members.has(box.id) &&
+    !frameMembers(all, box.id, external).has(id));
+  const changedFrames = readable ? new Set([id, ...members]) : undefined;
+  const collides = (candidate: FlowNode[]) => frameCollision(all, candidate, external, changedFrames);
   for (const compacted of choices) {
     const nextFrame = mapFrames(subtree, compacted, external).find((box) => box.id === id);
-    if (!nextFrame || area(nextFrame) > (readable ? area(frame) : bestArea) ||
-        (!readable && area(nextFrame) === bestArea)) continue;
+    if (!nextFrame || (!readable && area(nextFrame) >= bestArea)) continue;
     const byId = new Map(compacted.map((node) => [node.id, node.position]));
-    const next = nodes.map((node) => {
+    const place = (left: number, top: number) => nodes.map((node) => {
       const position = byId.get(node.id);
       return position ? { ...node, position: {
-        x: position.x + frame.left - nextFrame.left, y: position.y + frame.top - nextFrame.top
+        x: position.x + left - nextFrame.left, y: position.y + top - nextFrame.top
       } } : node;
     });
-    if (frameCollision(all, next, external)) continue;
+    const width = nextFrame.right - nextFrame.left;
+    const height = nextFrame.bottom - nextFrame.top;
+    let next = place(frame.left, frame.top);
+    if (collides(next)) {
+      if (!readable || !stationary.length) continue;
+      const bounds = [
+        ...stationary.map(({ position }) => ({
+          left: position.x, right: position.x + NODE_WIDTH, top: position.y, bottom: position.y + NODE_HEIGHT
+        })),
+        ...stationaryFrames
+      ];
+      // Try the closest side of the obstacles if a readable grid needs a bigger frame.
+      const anchors = [
+        { x: Math.min(...bounds.map(box => box.left)) - width - gaps.x, y: frame.top },
+        { x: Math.max(...bounds.map(box => box.right)) + gaps.x, y: frame.top },
+        { x: frame.left, y: Math.min(...bounds.map(box => box.top)) - height - gaps.y },
+        { x: frame.left, y: Math.max(...bounds.map(box => box.bottom)) + gaps.y }
+      ].sort((a, b) => Math.hypot(a.x - frame.left, a.y - frame.top) - Math.hypot(b.x - frame.left, b.y - frame.top));
+      const available = anchors.map(anchor => place(anchor.x, anchor.y))
+        .find(candidate => !collides(candidate));
+      if (!available) continue;
+      next = available;
+    }
     const score = readability(next);
-    if (score.crossings > baseline.crossings || score.obstructions > baseline.obstructions) continue;
+    if (baseline && (score.crossings > baseline.crossings || score.obstructions > baseline.obstructions)) continue;
     if (readable && (score.obstructions > bestScore.obstructions ||
         (score.obstructions === bestScore.obstructions && (score.crossings > bestScore.crossings ||
           (score.crossings === bestScore.crossings && area(nextFrame) >= bestArea))))) continue;
@@ -349,7 +378,8 @@ export function compactMapFrame(all: FlowCapability[], nodes: FlowNode[], extern
     bestScore = score;
     best = next;
   }
-  return best;
+  return best.every((node, index) => node.position.x === nodes[index]?.position.x &&
+    node.position.y === nodes[index]?.position.y) ? nodes : best;
 }
 
 function lineHitsCard(line: ReturnType<typeof mapLinePorts>, card: FlowNode) {

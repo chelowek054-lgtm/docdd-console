@@ -160,3 +160,27 @@ it('packs a Maps V2 group across rows and columns while leaving external cards i
   expect(packed.at(-1)).toBe(nodes.at(-1));
   expect(frameCollision(data, packed, external)).toBe(false);
 });
+
+it('rebuilds overlapping V2 cards even when readability requires a larger frame', () => {
+  const standard = standardFor('sysdesign')!.standard;
+  const children = ['a', 'b', 'c', 'd'].map(id => ({ id, parent: 'server' }));
+  const outside = { id: 'outside' };
+  const data = [{ id: 'server' }, ...children, outside];
+  const nodes = [...children, outside].map((node, index) => ({
+    ...flowNode(node, standard, 'light'),
+    position: { x: index < 4 ? index * 6 : 300, y: index < 4 ? index * 5 : 6 }
+  }));
+  const external = new Set(['outside']);
+  const links = [{ from: 'a', to: 'c' }, { from: 'b', to: 'd' }, { from: 'd', to: 'outside' }];
+  const packed = compactMapFrame(data, nodes, external, links, 'server', true);
+  expect(packed).not.toBe(nodes);
+  expect(packed[4]).toBe(nodes[4]);
+  expect(frameCollision(data, packed, external)).toBe(false);
+  const cards = packed.slice(0, 4);
+  for (const [index, a] of cards.entries()) {
+    for (const b of cards.slice(index + 1)) {
+      expect(Math.abs(a.position.x - b.position.x) >= NODE_WIDTH ||
+        Math.abs(a.position.y - b.position.y) >= NODE_HEIGHT).toBe(true);
+    }
+  }
+});
