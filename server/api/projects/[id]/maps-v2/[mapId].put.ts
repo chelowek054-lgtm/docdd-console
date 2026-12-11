@@ -1,6 +1,6 @@
 import { defineEventHandler, getRouterParam, readBody } from 'h3';
 
-import { lintMapV2, MAP_V2_TEMPLATES, mapV2Files, needsConnectivityAcceptance, parseMapV2Input } from '../../../../lib/maps-v2';
+import { lintMapV2, MAP_V2_TEMPLATES, mapV2Files, mapV2TemplateRules, needsConnectivityAcceptance, parseMapV2Input } from '../../../../lib/maps-v2';
 import { fail, failWith } from '../../../../utils/http';
 import { canReadMapsV2 } from '../../../../utils/maps-v2-access';
 import { findProject } from '../../../../utils/projects';
@@ -22,7 +22,7 @@ export default defineEventHandler(async (event) => {
   if (!current && input.kind !== 'custom' && files.list().some(map => map.kind === input.kind && !map.deletedAt)) {
     return fail(event, 409, 'map_kind_exists', 'Карта этого типа уже существует');
   }
-  const findings = lintMapV2(input.graph, MAP_V2_TEMPLATES[input.kind], current ? 'update' : 'create', input.childLimit);
+  const findings = lintMapV2(input.graph, current?.template ? mapV2TemplateRules(current.template) : MAP_V2_TEMPLATES[input.kind], current ? 'update' : 'create', input.childLimit);
   if (findings.some(item => item.severity === 'error')) {
     return failWith(event, 422, 'map_lint', 'Карта не прошла проверку', findings.map(item => ({
       code: item.code, message: `${item.path}: ${item.message}`
@@ -33,7 +33,7 @@ export default defineEventHandler(async (event) => {
   }
   const saved = files.save({
     ...current, id, title: input.title, kind: input.kind, graph: input.graph, childLimit: input.childLimit,
-    templateId: input.kind, templateVersion: '1', actor: user?.login ?? 'local', updatedAt: new Date().toISOString()
+    templateId: current?.templateId ?? input.kind, templateVersion: current?.templateVersion ?? '1', actor: user?.login ?? 'local', updatedAt: new Date().toISOString()
   }, input.expected);
   if (!saved) return fail(event, 409, 'stale_map', 'Карта изменилась');
   return { map: saved, findings };

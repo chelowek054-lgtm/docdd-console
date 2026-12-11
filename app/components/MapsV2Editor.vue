@@ -3,11 +3,13 @@ import type { MapV2Edge, MapV2Kind, MapV2Node } from '~~/server/lib/maps-v2/doma
 import { MAP_V2_TEMPLATES } from '~~/server/lib/maps-v2/domain/templates';
 import { readMapV2Slice } from '~~/server/lib/maps-v2/application/read-slice';
 import type { MapPositions } from '~/utils/map-layout-restore';
+import { mapV2TemplateRules, type MapV2TemplateDefinition } from '~~/server/lib/maps-v2/domain/template-definition';
 
 const props = defineProps<{
   base: string;
   group?: string | undefined;
   positions?: MapPositions | undefined;
+  notation?: MapV2TemplateDefinition | undefined;
   initial: { id: string; title: string; kind: MapV2Kind; childLimit: number; expected: number | null; nodes: MapV2Node[]; edges: MapV2Edge[] };
 }>();
 const emit = defineEmits<{ saved: []; cancel: [] }>();
@@ -26,7 +28,7 @@ const groupId = ref('');
 const groupTitle = ref('');
 const groupDescription = ref('');
 const kinds = Object.keys(MAP_V2_TEMPLATES) as MapV2Kind[];
-const rules = computed(() => MAP_V2_TEMPLATES[form.kind]);
+const rules = computed(() => props.notation ? mapV2TemplateRules(props.notation) : MAP_V2_TEMPLATES[form.kind]);
 const visibleNodes = computed(() => form.nodes.filter(node => (node.parent || undefined) === props.group));
 const selectedNode = ref<MapV2Node>();
 const preview = computed(() => {
@@ -134,7 +136,7 @@ function remove() {
     <div v-if="preview && preview.nodes.length" class="space-y-2">
       <p class="text-sm text-muted">Shift + перетаскивание выделяет узлы рамкой. Щелчок по узлу открывает его поля.</p>
       <MapsV2Canvas :slice="preview" :kind="form.kind" :map-id="'maps-v2:' + form.id" :view-id="'draft:' + (group ?? 'root')"
-        editing :positions="positions" @select="selectOnCanvas" @select-area="selectArea" @propose-layout="proposeLayout" />
+        editing :positions="positions" :notation="notation" @select="selectOnCanvas" @select-area="selectArea" @propose-layout="proposeLayout" />
       <div v-if="selectedNode" class="flex flex-wrap gap-2">
         <UFormField label="Название узла"><UInput v-model="selectedNode.title" /></UFormField>
         <UFormField label="Описание узла"><UInput v-model="selectedNode.description" /></UFormField>

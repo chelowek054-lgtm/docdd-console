@@ -8,7 +8,7 @@ type Slice = NonNullable<ReturnType<typeof readMapV2Slice>>;
 interface Entry { id: string; title: string; kind: string }
 const route = useRoute();
 const base = computed(() => `/api/projects/${encodeURIComponent(String(route.params.id))}/maps-v2`);
-const { data: index, status: listStatus, error: listError, refresh } = useFetch<{ maps: Entry[]; canCreate: boolean }>(base);
+const { data: index, status: listStatus, error: listError, refresh } = useFetch<{ maps: Entry[]; canCreate: boolean; canEditTemplate: boolean }>(base);
 const { data: queue, refresh: refreshQueue } = useFetch<{ proposals: { proposal: MapV2Proposal; before: MapV2Revision | null; stale: boolean }[] }>(
   () => `${base.value}/proposals`
 );
@@ -41,6 +41,8 @@ const active = computed(() => {
 const group = computed(() => typeof route.query.group === 'string' ? route.query.group : undefined);
 const slice = shallowRef<Slice>();
 const activeLayout = shallowRef<MapV2Revision['layout']>();
+const activeTemplate = shallowRef<MapV2Revision['template']>();
+const templateEditor = shallowRef<MapV2Revision>();
 const layoutScope = computed(() => group.value ? `group:${group.value}` : 'root');
 const connectivity = shallowRef<{ code: string; id?: string; message: string }[]>([]);
 const selected = ref('');
@@ -115,6 +117,8 @@ watch([base, active, group], async ([url, map, scope], _, onCleanup) => {
   onCleanup(() => controller.abort());
   slice.value = undefined;
   activeLayout.value = undefined;
+  activeTemplate.value = undefined;
+  templateEditor.value = undefined;
   connectivity.value = [];
   fullyOpen.value = false;
   editor.value = undefined;
@@ -123,10 +127,11 @@ watch([base, active, group], async ([url, map, scope], _, onCleanup) => {
   loading.value = Boolean(map);
   if (!map) return;
   try {
-    const response = await $fetch<{ map: Pick<MapV2Revision, 'layout'>; slice: Slice; findings?: typeof connectivity.value }>(`${url}/${encodeURIComponent(map.id)}`, { query: { group: scope }, signal: controller.signal });
+    const response = await $fetch<{ map: Pick<MapV2Revision, 'layout' | 'template'>; slice: Slice; findings?: typeof connectivity.value }>(`${url}/${encodeURIComponent(map.id)}`, { query: { group: scope }, signal: controller.signal });
     if (!controller.signal.aborted) {
       slice.value = response.slice;
       activeLayout.value = response.map.layout;
+      activeTemplate.value = response.map.template;
       connectivity.value = response.findings ?? [];
     }
   } catch {
@@ -143,11 +148,15 @@ watch([base, active, group], async ([url, map, scope], _, onCleanup) => {
     <div class="flex flex-wrap gap-2">
       <UButton v-if="index?.canCreate" @click="editor = { id: '', title: '', kind: 'custom', childLimit: 13, expected: null, nodes: [], edges: [] }">Новая карта</UButton>
       <UButton v-if="active" variant="soft" @click="edit">Редактировать</UButton>
+      <UButton v-if="active && index?.canEditTemplate" variant="soft" @click="async () => { templateEditor = await loadFull() }">Редактировать шаблон</UButton>
       <UButton v-if="active && !fullyOpen" variant="soft" @click="full">Показать всю карту</UButton>
       <UButton v-if="fullyOpen" variant="soft" @click="fullyOpen = false">Вернуться к уровню</UButton>
     </div>
     <p v-if="actionMessage" role="status">{{ actionMessage }}</p>
+    <MapsV2TemplateEditor v-if="templateEditor" :key="templateEditor.id" :base="base" :map="templateEditor"
+      @close="templateEditor = undefined" @saved="templateEditor = undefined; refresh()" />
     <MapsV2Editor v-if="editor" :key="editor.id" :base="base" :initial="editor" :group="editor.expected === null ? undefined : group" :positions="activeLayout?.[layoutScope]"
+      :notation="editor.expected === null ? undefined : activeTemplate"
       @cancel="editor = undefined" @saved="refresh(); refreshQueue()" />
     <section v-if="queue?.proposals.length" class="space-y-2">
       <h2 class="font-medium">Карты на подтверждение</h2>
@@ -196,7 +205,7 @@ watch([base, active, group], async ([url, map, scope], _, onCleanup) => {
         <UButton v-for="item in slice.trail" :key="item.id" :to="{ query: { map: active.id, group: item.id } }" variant="ghost">{{ item.title }}</UButton>
       </nav>
       <MapsV2Canvas :slice="fullyOpen && presentation ? fullSlice(presentation.graph) : slice" :kind="active.kind" :map-id="'maps-v2:' + active.id" :view-id="fullyOpen ? 'full' : group ?? 'root'"
-        :positions="fullyOpen ? undefined : activeLayout?.[layoutScope]"
+        :positions="fullyOpen ? undefined : activeLayout?.[layoutScope]" :notation="activeTemplate"
         @select="selected = $event" @open="navigateTo({ query: { map: active.id, group: $event } })" />
       <aside v-if="detail" class="rounded-lg border border-default p-3">
         <h2 class="font-medium">{{ detail.title }}</h2>
