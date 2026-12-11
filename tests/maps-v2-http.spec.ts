@@ -45,7 +45,7 @@ it('publishes canvas edits and team layout only after review, then validates tem
       graph: { ...graph, nodes: [{ ...graph.nodes[0], title: 'Edited on canvas' }] }
     });
     expect(proposed.status).toBe(200);
-    const { proposal } = await proposed.json();
+    const { proposal } = await proposed.json() as { proposal: { id: string } };
     const accept = (login: string, id: string) => request(login, 'POST', '/proposals', {
       action: 'accept', id, viewedProposal: id
     });
@@ -61,7 +61,8 @@ it('publishes canvas edits and team layout only after review, then validates tem
     });
     expect(layout.status).toBe(200);
     expect(files.read('sample')?.layout).toBeUndefined();
-    expect((await accept('senior', (await layout.json()).proposal.id)).status).toBe(200);
+    const { proposal: layoutProposal } = await layout.json() as { proposal: { id: string } };
+    expect((await accept('senior', layoutProposal.id)).status).toBe(200);
 
     const template = { title: 'Notation', nodes: [{ id: 'group', title: 'Group', color: '#334455', shape: 'package' }],
       edges: [], requireNodeDescriptions: false, requireEdgeDescriptions: false };
