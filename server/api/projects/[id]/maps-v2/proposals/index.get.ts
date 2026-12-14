@@ -11,6 +11,7 @@ export default defineEventHandler(async (event) => {
   const access = mapsV2Access(event, project.root);
   const files = mapV2Files(project.root);
   const proposals = files.listProposals().filter(proposal => proposal.stage !== 'apply'
+    && (!proposal.link || !('map' in proposal.link.to) || access.allows(proposal.link.to.map, 'read'))
     && ((proposal.author === access.login && (proposal.operation === 'create'
       ? access.canCreate : access.allows(proposal.draft.id, 'read')))
       || (proposal.reviewer === access.login && access.senior)));

@@ -20,6 +20,7 @@ const props = defineProps<{
   nodes: FlowCapability[];
   edges: FlowRelation[];
   projected?: boolean;
+  linkedView?: boolean;
   inspectLines?: boolean;
   inspectOnClick?: boolean;
   selectArea?: boolean;
@@ -184,6 +185,7 @@ function pickNode(id: string) {
   if (props.projected && !props.notation) return;
   clearSelection();
   selectedNode.value = id;
+  rememberSelection(id);
 }
 function pickEdge(edge: { id: string }) {
   const line = lines.value.find((item) => item.id === edge.id);
@@ -193,6 +195,7 @@ function pickEdge(edge: { id: string }) {
   }
   clearSelection();
   selectedEdge.value = edge.id;
+  rememberSelection(undefined, line?.members[0]?.members[0]?.originalId);
 }
 function openNode(id: string) {
   if (props.projected) emit('open', id);
@@ -242,6 +245,20 @@ const lines = computed(() => simpleMapLines(
   (edge) => edge.members.reduce((count, member) => count + (member.count ?? 1), 0),
   (edge) => Math.min(...edge.members.map(linkLevel))
 ));
+function rememberSelection(node?: string, edge?: string) {
+  if (props.linkedView) void router.replace({ query: { ...route.query, node, edge } });
+}
+function dismissInspector() {
+  clearSelection();
+  rememberSelection();
+}
+watch([() => route.query.node, () => route.query.edge, lines], ([node, edge]) => {
+  if (!props.linkedView) return;
+  selectedNode.value = typeof node === 'string' ? node : undefined;
+  selectedEdge.value = typeof edge === 'string'
+    ? lines.value.find(line => line.members.some(item => item.members.some(member => member.originalId === edge)))?.id
+    : undefined;
+}, { immediate: true });
 const hoveredEdge = ref('');
 function relationLabel(members: FlowRelation[]) {
   const types = [...new Set(members.map(member => lineTypeTitle(member.type)))];
@@ -482,7 +499,7 @@ watch([graph, resetVersion, storageKey, sharedPositions], async ([value], _, onC
     <div class="relative isolate overflow-hidden rounded-lg border border-default"
       :class="[fullscreen ? 'min-h-0 flex-1' : 'aspect-video min-h-64 w-full max-h-[75vh]', (detail || link) && (notation ? 'md:pr-80' : !projected && '2xl:pr-80')]">
       <aside v-if="detail || link" class="absolute inset-y-0 right-0 z-20 w-full max-w-xs overflow-auto border-l border-default bg-default p-3" :aria-label="t('mapGraph.inspector')">
-        <UButton class="float-right" icon="i-lucide-x" :aria-label="t('mapGraph.close')" variant="ghost" @click="clearSelection" />
+        <UButton class="float-right" icon="i-lucide-x" :aria-label="t('mapGraph.close')" variant="ghost" @click="dismissInspector" />
         <template v-if="detail">
           <h3 class="pr-8 font-semibold">{{ detail.title ?? detail.id }}</h3>
           <p v-if="notation" class="mt-1 text-xs text-muted">{{ nodeStyles.get(detail.kind ?? '')?.title || detail.kind }}<template v-if="indicators[detail.id]?.muted"> · Внешний</template></p>
@@ -497,6 +514,7 @@ watch([graph, resetVersion, storageKey, sharedPositions], async ([value], _, onC
               <p class="font-medium">{{ lineTypeTitle(member.type) }}</p>
               <p class="text-muted">{{ endpointTitle(member.originalFrom ?? member.from) }} → {{ endpointTitle(member.originalTo ?? member.to) }}</p>
               <p v-if="member.summary">{{ member.summary }}</p>
+              <slot name="edge-details" :member="member" />
             </li>
           </ul>
         </template>
@@ -509,7 +527,7 @@ watch([graph, resetVersion, storageKey, sharedPositions], async ([value], _, onC
         @node-click="activateNode($event.node.id)" @edge-click="pickEdge($event.edge)"
         @edge-mouse-enter="hoveredEdge = $event.edge.id" @edge-mouse-leave="hoveredEdge = ''"
         @node-double-click="inspectOnClick && canOpenNode($event.node.id) && openNode($event.node.id)"
-        @pane-click="clearSelection(); emit('clear')"
+        @pane-click="dismissInspector(); emit('clear')"
         @node-drag-stop="savePosition($event.node)"
         :delete-key-code="null" :min-zoom="0.1" @nodes-initialized="restoreViewport"
         @viewport-change-end="saveLayout({ ...readLayout(), viewport: $event })"

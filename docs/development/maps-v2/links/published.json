@@ -1,0 +1,17 @@
+[
+  {
+    "from": { "map": "strategic", "node": "maps" },
+    "label": "Как читаются связи на графе",
+    "to": { "map": "pilot-deep-research", "node": "question" }
+  },
+  {
+    "from": { "map": "pilot-deep-research", "node": "question" },
+    "label": "Проверить ограничение выборки",
+    "to": { "map": "pilot-deep-research", "edge": "sharif-limit" }
+  },
+  {
+    "from": { "map": "pilot-deep-research", "edge": "sharif-limit" },
+    "label": "Визуальный стандарт и ограничения исследований",
+    "to": { "record": "D-0022" }
+  }
+]

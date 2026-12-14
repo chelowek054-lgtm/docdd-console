@@ -1,4 +1,4 @@
-export type MapV2Operation = 'create' | 'update' | 'delete' | 'publish-layout';
+export type MapV2Operation = 'create' | 'update' | 'delete' | 'publish-layout' | 'publish-link';
 export type MapV2ReviewStage = 'initiator' | 'reviewer' | 'apply';
 
 export function initialReviewStage(input: {

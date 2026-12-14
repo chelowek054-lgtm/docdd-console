@@ -4,6 +4,9 @@ import type { MapV2Revision } from '~~/server/lib/maps-v2/infrastructure/files';
 import type { MapV2Proposal } from '~~/server/lib/maps-v2/application/proposals';
 import { MAP_V2_CHANGE_LABEL, mapsV2Diff } from '~/utils/maps-v2-diff';
 
+import { linkEditorKey } from '~/utils/map-link-editor';
+import type { Destination } from '~~/server/lib/maps-v2/application/destinations';
+
 type Slice = NonNullable<ReturnType<typeof readMapV2Slice>>;
 interface Entry { id: string; title: string; kind: MapV2Revision['kind'] }
 const route = useRoute();
@@ -40,6 +43,27 @@ const active = computed(() => {
 });
 const group = computed(() => typeof route.query.group === 'string' ? route.query.group : undefined);
 const slice = shallowRef<Slice>();
+const links = shallowRef<Destination[]>([]);
+const linkRevision = ref<number>();
+provide(linkEditorKey, {
+  options: () => linkRevision.value ? index.value?.maps ?? [] : [],
+  reviewerRequired: () => !index.value?.canEditTemplate,
+  async publish(data) {
+    const id = active.value?.id;
+    const url = base.value;
+    const response = await $fetch<{ proposal: MapV2Proposal }>(url + '/proposals', {
+      method: 'POST', body: { ...data, action: 'publish-link', id, expected: linkRevision.value }
+    });
+    if (response.proposal.stage !== 'apply') {
+      await refreshQueue();
+      return false;
+    }
+    const result = await $fetch<{ links: Destination[] }>(url + '/' + id);
+    if (url === base.value && id === active.value?.id) links.value = result.links;
+    return true;
+  }
+});
+const revision = computed(() => typeof route.query.revision === 'string' ? route.query.revision : undefined);
 const activeLayout = shallowRef<MapV2Revision['layout']>();
 const activeTemplate = shallowRef<MapV2Revision['template']>();
 const templateEditor = shallowRef<MapV2Revision>();
@@ -113,11 +137,12 @@ function reviewSlice(side: 'before' | 'after'): Slice {
   };
 }
 
-watch([mounted, base, active, group], async ([ready, url, map, scope], _, onCleanup) => {
+watch([mounted, base, active, group, revision], async ([ready, url, map, scope, version], _, onCleanup) => {
   if (!ready) return;
   const controller = new AbortController();
   onCleanup(() => controller.abort());
   slice.value = undefined;
+  linkRevision.value = undefined;
   activeLayout.value = undefined;
   activeTemplate.value = undefined;
   templateEditor.value = undefined;
@@ -128,9 +153,11 @@ watch([mounted, base, active, group], async ([ready, url, map, scope], _, onClea
   loading.value = Boolean(map);
   if (!map) return;
   try {
-    const response = await $fetch<{ map: Pick<MapV2Revision, 'layout' | 'template'>; slice: Slice; findings?: typeof connectivity.value }>(`${url}/${encodeURIComponent(map.id)}`, { query: { group: scope }, signal: controller.signal });
+    const response = await $fetch<{ map: Pick<MapV2Revision, 'layout' | 'template' | 'revision'>; canLink: boolean; slice: Slice; links: Destination[]; findings?: typeof connectivity.value }>(`${url}/${encodeURIComponent(map.id)}`, { query: { group: scope, revision: version }, signal: controller.signal });
     if (!controller.signal.aborted) {
       slice.value = response.slice;
+      links.value = response.links;
+      linkRevision.value = response.canLink ? response.map.revision : undefined;
       activeLayout.value = response.map.layout;
       activeTemplate.value = response.map.template;
       connectivity.value = response.findings ?? [];
@@ -148,9 +175,9 @@ watch([mounted, base, active, group], async ([ready, url, map, scope], _, onClea
     <h1 class="text-xl font-semibold">Карты V2</h1>
     <div class="flex flex-wrap gap-2">
       <UButton v-if="index?.canCreate" @click="editor = { id: '', title: '', kind: 'custom', childLimit: 13, expected: null, nodes: [], edges: [] }">Новая карта</UButton>
-      <UButton v-if="active" :disabled="!slice" variant="soft" @click="edit">Редактировать</UButton>
-      <UButton v-if="active && index?.canEditTemplate" :disabled="!slice" variant="soft" @click="async () => { templateEditor = await loadFull() }">Редактировать шаблон</UButton>
-      <UButton v-if="active && !fullyOpen" :disabled="!slice" variant="soft" @click="full">Показать всю карту</UButton>
+      <UButton v-if="active && !revision" :disabled="!slice" variant="soft" @click="edit">Редактировать</UButton>
+      <UButton v-if="active && !revision && index?.canEditTemplate" :disabled="!slice" variant="soft" @click="async () => { templateEditor = await loadFull() }">Редактировать шаблон</UButton>
+      <UButton v-if="active && !revision && !fullyOpen" :disabled="!slice" variant="soft" @click="full">Показать всю карту</UButton>
       <UButton v-if="fullyOpen" variant="soft" @click="fullyOpen = false">Вернуться к уровню</UButton>
     </div>
     <p v-if="actionMessage" role="status">{{ actionMessage }}</p>
@@ -167,6 +194,12 @@ watch([mounted, base, active, group], async ([ready, url, map, scope], _, onClea
     </section>
     <UModal :open="!!shownReview" title="Было / Стало" :ui="{ content: 'sm:max-w-7xl' }" @update:open="shownReview = undefined">
       <template #body>
+        <div v-if="shownReview?.proposal.link" class="rounded-lg border border-default p-4">
+          <h3 class="font-semibold">Новый переход · {{ shownReview.proposal.link.label }}</h3>
+          <p>Из {{ shownReview.proposal.link.from.map }} · {{ shownReview.proposal.link.from.node || shownReview.proposal.link.from.edge }}</p>
+          <p v-if="'record' in shownReview.proposal.link.to">К документу {{ shownReview.proposal.link.to.record }}</p>
+          <p v-else>В {{ shownReview.proposal.link.to.map }} · {{ shownReview.proposal.link.to.node || shownReview.proposal.link.to.edge }} · {{ shownReview.proposal.link.to.revision || 'актуальная версия' }}</p>
+        </div>
         <div v-if="shownReview" class="grid gap-4 lg:grid-cols-2">
           <div>
             <h2>Было</h2>
@@ -204,12 +237,21 @@ watch([mounted, base, active, group], async ([ready, url, map, scope], _, onClea
         </ul>
       </details>
       <nav aria-label="Путь к группе" class="flex flex-wrap gap-2">
-        <UButton :to="{ query: { map: active.id } }" variant="ghost">{{ active.title }}</UButton>
-        <UButton v-for="item in slice.trail" :key="item.id" :to="{ query: { map: active.id, group: item.id } }" variant="ghost">{{ item.title }}</UButton>
+        <UButton :to="{ query: { map: active.id, revision } }" variant="ghost">{{ active.title }}</UButton>
+        <UButton v-for="item in slice.trail" :key="item.id" :to="{ query: { map: active.id, revision, group: item.id } }" variant="ghost">{{ item.title }}</UButton>
       </nav>
-      <MapsV2Canvas :slice="fullyOpen && presentation ? fullSlice(presentation.graph) : slice" :kind="active.kind" :map-id="'maps-v2:' + active.id" :view-id="fullyOpen ? 'full' : group ?? 'root'"
+      <p v-if="revision">Архивная версия {{ revision }} · только чтение</p>
+      <MapsV2Destinations :links="links" at="map" />
+      <details class="text-sm">
+        <summary class="cursor-pointer">Узлы и связи списком</summary>
+        <div class="mt-2 grid gap-2 sm:grid-cols-2">
+          <UButton v-for="n in [...slice.nodes, ...slice.outside]" :key="'n'+n.id" variant="soft" :to="{ query: { ...route.query, node: n.id, edge: undefined } }">{{ n.title }}</UButton>
+          <UButton v-for="e in slice.edges.flatMap(line => line.members)" :key="'e'+e.id" variant="outline" :to="{ query: { ...route.query, edge: e.id, node: undefined } }">{{ e.description || e.type }}</UButton>
+        </div>
+      </details>
+      <MapsV2Canvas :links="links" :slice="fullyOpen && presentation ? fullSlice(presentation.graph) : slice" :kind="active.kind" :map-id="'maps-v2:' + active.id" :view-id="fullyOpen ? 'full' : group ?? 'root'"
         :positions="fullyOpen ? undefined : activeLayout?.[layoutScope]" :notation="activeTemplate"
-        @open="navigateTo({ query: { map: active.id, group: $event } })" />
+        @open="navigateTo({ query: { map: active.id, revision, group: $event } })" />
     </template>
   </section>
 </template>

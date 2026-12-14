@@ -32,3 +32,24 @@ files.save({
     edges: [{ id: 'link', from: 'alpha', to: 'beta', type: 'relates', description: 'Fixture relationship' }]
   }
 }, null);
+
+const example = { kind: 'custom' as const, templateId: 'custom', templateVersion: '1', childLimit: 13,
+  actor: 'reviewer', updatedAt: new Date().toISOString() };
+files.save({ ...example, id: 'water', title: 'Учебный домен',
+  graph: { nodes: [{ id: 'fish', title: 'Рыба', type: 'group' }], edges: [] } }, null);
+files.save({ ...example, id: 'trophic', title: 'Учебное питание',
+  graph: {
+    nodes: [{ id: 'food', title: 'Корм', type: 'group' }, { id: 'consumer', title: 'Потребитель', type: 'group' }],
+    edges: [{ id: 'ration', type: 'relates', from: 'food', to: 'consumer', description: 'Входит в рацион' }]
+  } }, null);
+mkdirSync(join(docs, 'design'), { recursive: true });
+writeFileSync(join(docs, 'design', 'D-0016-food.md'), [
+  '---', 'id: D-0016', 'type: design', 'title: Учебная пищевая сеть', 'status: approved',
+  'created: 2026-12-01', 'updated: 2026-12-01', '---', '', 'Учебный пример. Направление от корма к потребителю.'
+].join('\n'));
+mkdirSync(join(docs, 'maps-v2', 'links'), { recursive: true });
+writeFileSync(join(docs, 'maps-v2', 'links', 'published.json'), JSON.stringify([
+  { from: { map: 'water', node: 'fish' }, label: 'Перейти к питанию', to: { map: 'trophic', edge: 'ration' } },
+  { from: { map: 'trophic', edge: 'ration' }, label: 'Изучить источник', to: { record: 'D-0016' } },
+  { from: { map: 'sample', node: 'alpha' }, label: 'Закрытый переход', to: { map: 'water', node: 'fish' } }
+]));

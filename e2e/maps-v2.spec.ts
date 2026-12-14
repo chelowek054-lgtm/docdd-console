@@ -98,3 +98,32 @@ test('selects and edits nodes, reviews a team layout, and previews template chan
   await page.getByRole('button', { name: 'Редактировать шаблон' }).click();
   await expect(preview).toHaveAttribute('stroke', '#aa3377');
 });
+
+test('Рыба → питание → источник и возврат, доступ ограничен с обеих сторон', async ({ page }) => {
+  await login(page, 'editor');
+  const response = await page.request.get(api + '/sample');
+  expect(response.ok()).toBe(true);
+  expect((await response.json()).links).toEqual([]);
+  await login(page, 'reviewer');
+  await page.goto(path + '?map=water&node=fish');
+  await page.getByRole('link', { name: /Перейти к питанию/ }).click();
+  await expect(page).toHaveURL(/edge=ration/);
+  const source = page.getByRole('link', { name: /Изучить источник/ });
+  await source.click();
+  await expect(page).toHaveURL(/records\/D-0016/);
+  await page.goBack();
+  await expect(source).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole('link', { name: /Перейти к питанию/ })).toBeVisible();
+});
+
+test('публикация перехода из инспектора', async ({ page }) => {
+  await login(page, 'reviewer');
+  await page.goto(path + '?map=water&node=fish');
+  const panel = page.locator('aside').filter({ hasText: 'Рыба' });
+  await panel.getByText('Добавить переход', { exact: true }).click();
+  await panel.getByLabel('Подпись перехода').fill('Смотреть пищевую сеть');
+  await panel.getByLabel('Целевая карта').selectOption('trophic');
+  await panel.getByRole('button', { name: 'Опубликовать' }).click();
+  await expect(panel.getByRole('link', { name: /Смотреть пищевую сеть/ })).toBeVisible();
+});
