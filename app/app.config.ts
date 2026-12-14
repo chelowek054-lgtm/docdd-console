@@ -2,10 +2,7 @@
  * Акцент в Nuxt UI (docs/16-design-system.md, «Акцент в Nuxt UI»). У библиотеки
  * одна переменная `--ui-primary` и для заливки, и для текста, а подпись на
  * сплошной заливке берётся из общей `--ui-text-inverted`, парной к нейтральной
- * кнопке. Яркий акцент на светлом фоне как текст не держит 4.5:1, белая подпись
- * на нём — тоже, поэтому текст акцентом идёт ролью `accentText`, подпись —
- * ролью `onAccent`. Настраивается темой самих компонентов — стили снаружи не
- * переопределяются (ADR-0005).
+ * кнопке. Для каждой темы подпись задаётся парой к заливке (D-0023).
  */
 const onAccent = 'text-(color:--ds-color-on-accent)';
 const accentText = 'text-(color:--ds-color-accent-text)';
@@ -37,9 +34,10 @@ export default defineAppConfig({
     button: {
       slots: { base: TAP },
       compoundVariants: [
-        { color: 'primary', variant: 'solid', class: onAccent },
-        ...textVariants(['outline', 'soft', 'subtle', 'ghost'], accentText),
-        { color: 'primary', variant: 'link', class: `${accentText} hover:text-(color:--ds-color-accent-text)/75 active:text-(color:--ds-color-accent-text)/75` }
+        { color: 'primary', variant: 'solid', class: `${onAccent} ring-inset ring-1 ring-(color:--ds-color-accent-text) hover:bg-(--ds-color-accent) hover:brightness-110 active:bg-(--ds-color-accent) active:brightness-90` },
+        { color: 'primary', variant: 'outline', class: `${accentText} ring-(color:--ds-color-accent-text)` },
+        ...textVariants(['soft', 'subtle', 'ghost'], accentText),
+        { color: 'primary', variant: 'link', class: `${accentText} hover:text-(color:--ds-color-accent-text) active:text-(color:--ds-color-accent-text) hover:underline` }
       ]
     },
     badge: {
