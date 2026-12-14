@@ -7,7 +7,7 @@ import { MAP_SHAPES } from '~/utils/map-shapes';
 const props = defineProps<{ base: string; map: MapV2Revision }>();
 const emit = defineEmits<{ saved: []; close: [] }>();
 const initial: MapV2TemplateDefinition = props.map.template ?? MAP_V2_NOTATION[props.map.kind];
-const form = reactive({ ...initial, nodes: initial.nodes.map(node => ({ ...node })), edges: initial.edges.map(edge => ({ ...edge })) });
+const form = reactive({ ...initial, fields: (initial.fields ?? []).map(f => ({ ...f })), nodes: initial.nodes.map(node => ({ ...node })), edges: initial.edges.map(edge => ({ ...edge })) });
 const busy = ref(false);
 const error = ref('');
 async function save() {
@@ -54,6 +54,7 @@ async function save() {
       <UButton type="button" variant="ghost" @click="form.edges.splice(index, 1)">Убрать</UButton>
     </div>
     <UButton type="button" variant="soft" @click="form.edges.push({ id: '', title: '', line: 'solid' })">Добавить тип связи</UButton>
+    <MapsV2Schema v-model="form.fields" :graph="map.graph" :original="initial.fields ?? []" />
     <p v-if="error" class="whitespace-pre-line" role="alert">{{ error }}</p>
     <div class="flex gap-2">
       <UButton type="submit" :loading="busy">Сохранить версию шаблона</UButton>

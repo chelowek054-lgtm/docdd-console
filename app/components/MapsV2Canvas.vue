@@ -19,6 +19,7 @@ const edges = computed(() => props.slice.edges.flatMap(line => line.members.map(
   from: line.from, to: line.to, type: line.type, summary: edge.description,
   originalId: edge.id, originalFrom: edge.from, originalTo: edge.to
 }))));
+const facts = computed(() => new Map(props.slice.edges.flatMap(line => line.members.map(edge => [edge.id, edge] as const))));
 </script>
 
 <template>
@@ -27,9 +28,11 @@ const edges = computed(() => props.slice.edges.flatMap(line => line.members.map(
     :template="kind === 'custom' ? 'strategic' : kind" :map-id="mapId" :view-id="viewId" :indicators="indicators" :select-area="editing ?? false"
     @select="emit('select', $event)" @open="emit('open', $event)" @select-area="emit('selectArea', $event)" @propose-layout="emit('proposeLayout', $event)">
     <template #node-details="{ node }">
+      <MapsV2Facts :item="nodes.find(n => n.id === node.id) ?? {}" :fields="notation?.fields ?? []" scope="узел" />
       <MapsV2Destinations v-if="links" :links="links" :at="'node:' + node.id" />
     </template>
     <template #edge-details="{ member }">
+      <MapsV2Facts :item="facts.get(member.originalId ?? '') ?? {}" :fields="notation?.fields ?? []" scope="связь" />
       <MapsV2Destinations v-if="links" :links="links" :at="'edge:' + member.originalId" />
     </template>
   </LazyStandardMapGraph>

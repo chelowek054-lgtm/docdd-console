@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { defineEventHandler, getRouterParam, readBody } from 'h3';
 
 import { loadIndex } from '../../../../../utils/index-service';
-import { destinations, type ViewLink, acceptMapV2Proposal, MAP_V2_TEMPLATES, mapV2Files, mapV2TemplateRules, needsConnectivityAcceptance, parseMapV2Input, prepareMapV2Proposal } from '../../../../../lib/maps-v2';
+import { destinations, type ViewLink, acceptMapV2Proposal, MAP_V2_TEMPLATES, mapV2Files, mapV2TemplateRules, needsConnectivityAcceptance, parseMapV2Input, prepareFacts, prepareMapV2Proposal } from '../../../../../lib/maps-v2';
 import { fail } from '../../../../../utils/http';
 import { mapsV2Access } from '../../../../../utils/maps-v2-access';
 import { findProject } from '../../../../../utils/projects';
@@ -53,6 +53,7 @@ export default defineEventHandler(async (event) => {
     }
     const link: ViewLink = {
       from: { map: id, ...(typeof node === 'string' && { node }), ...(typeof edge === 'string' && { edge }) },
+      ...(body.shared === true && { shared: true }),
       label: label.trim(),
       to: typeof record === 'string' ? { record } : {
         map: String(map ?? ''), ...(typeof targetNode === 'string' && { node: targetNode }),
@@ -109,6 +110,7 @@ export default defineEventHandler(async (event) => {
     return fail(event, 409, 'stale_map', 'Карта изменилась');
   }
   if (operation === 'delete' && !current) return fail(event, 404, 'map_not_found', 'Карта не найдена');
+  if (current && !prepareFacts(current, input.graph)) return fail(event, 422, 'observation_history', 'Добавьте новый замер. Сохранённые замеры изменять нельзя.');
   const time = new Date().toISOString();
   const draft = operation === 'delete' && current
     ? { ...current, deletedAt: time, updatedAt: time, actor: access.login }
@@ -131,6 +133,16 @@ export default defineEventHandler(async (event) => {
         (key, rev) => access.allows(key, 'read') ? files.atRevision(key, rev) : null,
         key => loadIndex(root).records.find(item => item.id === key && item.status === 'approved')?.title
       ).length) return fail(event, 422, 'invalid_link', 'Источник или цель недоступны');
+      if (proposal.link.shared) {
+        const { from, to } = proposal.link;
+        const existing = files.links().filter(item => item.shared && 'map' in item.to);
+        if (!from.node || !('map' in to) || !to.node || from.map === to.map ||
+          existing.some(item => (item.from.map === from.map && item.from.node === from.node)
+            || (item.from.map === to.map && item.from.node === to.node)
+            || ('map' in item.to && item.to.map === from.map && item.to.node === from.node))) {
+          return fail(event, 422, 'invalid_owner', 'Нужен один исходный узел другой карты без цепочки представлений');
+        }
+      }
       if (proposal.stage === 'apply') files.publishLink(proposal.link);
     } else if (proposal.stage === 'apply') {
       if (proposal.operation === 'create' && proposal.draft.kind !== 'custom' &&
