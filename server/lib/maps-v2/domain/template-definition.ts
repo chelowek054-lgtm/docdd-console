@@ -1,3 +1,4 @@
+import { validFields, type Field } from './facts';
 import type { MapV2TemplateRules } from './graph';
 
 export const MAP_V2_SHAPES = ['rounded', 'rect', 'person', 'cylinder', 'queue', 'package', 'cloud', 'hexagon', 'note', 'circle', 'diamond'] as const;
@@ -8,6 +9,7 @@ export const MAP_V2_PADDING_MAX = 32;
 export interface MapV2EdgeStyle { id: string; title: string; line: 'solid' | 'dashed' | 'dotted' }
 export interface MapV2TemplateDefinition {
   title: string;
+  fields?: Field[];
   nodes: MapV2NodeStyle[];
   edges: MapV2EdgeStyle[];
   requireNodeDescriptions: boolean;
@@ -48,12 +50,15 @@ export function parseMapV2Template(value: unknown): MapV2TemplateDefinition | nu
         || edges.some(edge => edge.id === item.id)) return null;
     edges.push({ id: item.id, title: item.title, line: item.line });
   }
-  return { title: input.title, nodes, edges, requireNodeDescriptions: input.requireNodeDescriptions,
+  const fields = input.fields as Field[] | undefined;
+  if (fields !== undefined && !validFields(fields)) return null;
+  return { ...(fields && { fields }), title: input.title, nodes, edges, requireNodeDescriptions: input.requireNodeDescriptions,
     requireEdgeDescriptions: input.requireEdgeDescriptions };
 }
 
 export function mapV2TemplateRules(template: MapV2TemplateDefinition): MapV2TemplateRules {
   return {
+    ...(template.fields && { fields: template.fields }),
     nodeTypes: template.nodes.map(node => node.id), edgeTypes: template.edges.map(edge => edge.id),
     ...(template.requireNodeDescriptions ? { nodeDescription: 'required' } : {}),
     ...(template.requireEdgeDescriptions ? { edgeDescription: 'required' } : {})

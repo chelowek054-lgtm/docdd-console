@@ -1,8 +1,10 @@
+import { factErrors, type Facts, type Field } from './facts';
+
 export const MAP_V2_KINDS = ['strategic', 'domain', 'codebase', 'sysdesign', 'custom'] as const;
 export type MapV2Kind = typeof MAP_V2_KINDS[number];
 export const DEFAULT_CHILD_LIMIT = 13;
 
-export interface MapV2Node {
+export interface MapV2Node extends Facts {
   id: string;
   type: string;
   title: string;
@@ -10,7 +12,7 @@ export interface MapV2Node {
   description?: string;
 }
 
-export interface MapV2Edge {
+export interface MapV2Edge extends Facts {
   id: string;
   type: string;
   from: string;
@@ -24,6 +26,7 @@ export interface MapV2Graph {
 }
 
 export interface MapV2TemplateRules {
+  fields?: Field[];
   nodeTypes: readonly string[];
   edgeTypes: readonly string[];
   nodeDescription?: 'recommended' | 'required';
@@ -142,6 +145,12 @@ export function lintMapV2(
   if (!Number.isSafeInteger(limit) || limit < 1) add('invalid_limit', '/childLimit', 'Лимит должен быть положительным целым числом');
   else for (const [parent, count] of counts) {
     if (count > limit) add('child_limit', '/nodes', `Элементов: ${count}, лимит: ${limit}`, parent, operation === 'create' ? 'error' : 'warning');
+  }
+  for (const [i, node] of graph.nodes.entries()) {
+    for (const message of factErrors(node, rules.fields ?? [], 'узел')) add('field', '/nodes/' + i, message, node.id);
+  }
+  for (const [i, edge] of graph.edges.entries()) {
+    for (const message of factErrors(edge, rules.fields ?? [], 'связь')) add('field', '/edges/' + i, message, edge.id);
   }
   return [...findings, ...mapV2Connectivity(graph)];
 }

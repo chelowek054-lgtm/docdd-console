@@ -7,6 +7,7 @@ export interface MapAddress {
   revision?: number;
 }
 export interface ViewLink {
+  shared?: boolean;
   from: MapAddress;
   label: string;
   to: MapAddress | { record: string };
@@ -18,6 +19,7 @@ export interface Destination {
   title: string;
   query?: Record<string, string>;
   record?: string;
+  owner?: { description: string; values: import('../domain/facts').Values; fields: import('../domain/facts').Field[] };
 }
 
 export function destinations(
@@ -72,7 +74,13 @@ export function destinations(
     }
     const to = locate(link.to);
     if (!to) continue;
-    if (from.here) result.push({ at: from.at, section: 'Другие представления', label, title: to.title, query: to.query });
+    if (from.here) {
+      const owner = link.shared && link.to.node ? read(link.to.map, link.to.revision) : null;
+      const id = link.to.node;
+      const original = owner?.graph.nodes.find(item => item.id === id);
+      result.push({ at: from.at, section: 'Другие представления', label, title: to.title, query: to.query,
+        ...(original && { owner: { description: original.description ?? '', values: original.values ?? {}, fields: owner?.template?.fields ?? [] } }) });
+    }
     if (to.here) result.push({ at: to.at, section: 'Ссылаются сюда', label, title: from.title, query: from.query });
   }
   return result;

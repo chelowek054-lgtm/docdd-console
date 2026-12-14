@@ -45,6 +45,9 @@ const group = computed(() => typeof route.query.group === 'string' ? route.query
 const slice = shallowRef<Slice>();
 const links = shallowRef<Destination[]>([]);
 const linkRevision = ref<number>();
+const bibliography = ref<{ doi: string; count: number }[]>([]);
+const recordStates = ref<Record<string, string>>({});
+provide('mapRecordStates', recordStates);
 provide(linkEditorKey, {
   options: () => linkRevision.value ? index.value?.maps ?? [] : [],
   reviewerRequired: () => !index.value?.canEditTemplate,
@@ -153,10 +156,12 @@ watch([mounted, base, active, group, revision], async ([ready, url, map, scope, 
   loading.value = Boolean(map);
   if (!map) return;
   try {
-    const response = await $fetch<{ map: Pick<MapV2Revision, 'layout' | 'template' | 'revision'>; canLink: boolean; slice: Slice; links: Destination[]; findings?: typeof connectivity.value }>(`${url}/${encodeURIComponent(map.id)}`, { query: { group: scope, revision: version }, signal: controller.signal });
+    const response = await $fetch<{ map: Pick<MapV2Revision, 'layout' | 'template' | 'revision'>; canLink: boolean; bibliography: typeof bibliography.value; records: Record<string, string>; slice: Slice; links: Destination[]; findings?: typeof connectivity.value }>(`${url}/${encodeURIComponent(map.id)}`, { query: { group: scope, revision: version }, signal: controller.signal });
     if (!controller.signal.aborted) {
       slice.value = response.slice;
       links.value = response.links;
+      bibliography.value = response.bibliography;
+      recordStates.value = response.records;
       linkRevision.value = response.canLink ? response.map.revision : undefined;
       activeLayout.value = response.map.layout;
       activeTemplate.value = response.map.template;
@@ -195,7 +200,7 @@ watch([mounted, base, active, group, revision], async ([ready, url, map, scope, 
     <UModal :open="!!shownReview" title="Было / Стало" :ui="{ content: 'sm:max-w-7xl' }" @update:open="shownReview = undefined">
       <template #body>
         <div v-if="shownReview?.proposal.link" class="rounded-lg border border-default p-4">
-          <h3 class="font-semibold">Новый переход · {{ shownReview.proposal.link.label }}</h3>
+          <h3 class="font-semibold">{{ shownReview.proposal.link.shared ? 'Общее определение' : 'Новый переход' }} · {{ shownReview.proposal.link.label }}</h3>
           <p>Из {{ shownReview.proposal.link.from.map }} · {{ shownReview.proposal.link.from.node || shownReview.proposal.link.from.edge }}</p>
           <p v-if="'record' in shownReview.proposal.link.to">К документу {{ shownReview.proposal.link.to.record }}</p>
           <p v-else>В {{ shownReview.proposal.link.to.map }} · {{ shownReview.proposal.link.to.node || shownReview.proposal.link.to.edge }} · {{ shownReview.proposal.link.to.revision || 'актуальная версия' }}</p>
@@ -241,6 +246,12 @@ watch([mounted, base, active, group, revision], async ([ready, url, map, scope, 
         <UButton v-for="item in slice.trail" :key="item.id" :to="{ query: { map: active.id, revision, group: item.id } }" variant="ghost">{{ item.title }}</UButton>
       </nav>
       <p v-if="revision">Архивная версия {{ revision }} · только чтение</p>
+      <details v-if="bibliography.length" class="rounded-lg border border-default p-3 text-sm">
+        <summary class="cursor-pointer">Источники уровня · {{ bibliography.length }}</summary>
+        <p v-for="paper in bibliography" :key="paper.doi" class="mt-2 wrap-anywhere">
+          <a :href="'https://doi.org/' + paper.doi" target="_blank" rel="noopener noreferrer" class="underline">{{ paper.doi }}</a> · выписок {{ paper.count }}
+        </p>
+      </details>
       <MapsV2Destinations :links="links" at="map" />
       <details class="text-sm">
         <summary class="cursor-pointer">Узлы и связи списком</summary>

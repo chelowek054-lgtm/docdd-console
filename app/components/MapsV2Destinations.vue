@@ -13,6 +13,23 @@ const target = ref('');
 const label = ref('');
 const reviewer = ref('');
 const version = ref<number>();
+const candidates = ref<{ id: string; title: string }[]>([]);
+watch([kind, map, version], async ([mode, selected, revision], _, cleanup) => {
+  candidates.value = [];
+  if (mode !== 'shared' || !selected) return;
+  target.value = '';
+  const controller = new AbortController();
+  cleanup(() => controller.abort());
+  try {
+    const url = '/api/projects/' + encodeURIComponent(String(route.params.id)) + '/maps-v2/' + encodeURIComponent(selected);
+    const result = await $fetch<{ nodes: { id: string; title: string }[] }>(url, {
+      query: { view: 'concepts', revision: revision || undefined }, signal: controller.signal
+    });
+    if (!controller.signal.aborted) candidates.value = result.nodes;
+  } catch {
+    if (!controller.signal.aborted) message.value = 'Не удалось получить понятия этой версии';
+  }
+});
 const busy = ref(false);
 const message = ref('');
 watch(() => props.at, () => {
@@ -30,7 +47,7 @@ async function submit() {
       ...(props.at.startsWith('edge:') && { edge: props.at.slice(5) }),
       ...(kind.value === 'record' ? { record: target.value } : {
         map: map.value, revision: version.value || undefined,
-        ...(kind.value === 'node' && { targetNode: target.value }),
+        ...(['node', 'shared'].includes(kind.value) && { targetNode: target.value, shared: kind.value === 'shared' }),
         ...(kind.value === 'edge' && { targetEdge: target.value })
       })
     });
@@ -51,10 +68,15 @@ async function submit() {
       <UIcon :name="item.record ? 'i-lucide-book-open' : 'i-lucide-waypoints'" class="mt-0.5 size-4 shrink-0" />
       <span class="min-w-0 wrap-anywhere">
         <strong class="block">{{ item.label }}</strong>
+        <span v-if="item.owner" class="block text-xs font-medium">Определение владельца</span>
         <span class="text-xs text-muted">{{ item.title }}</span>
-        <span v-if="item.query?.revision" class="block text-xs">Версия {{ item.query.revision }}</span>
+        <span v-if="item.owner" class="mt-2 block">{{ item.owner.description }}</span>
+        <span v-if="item.query?.revision"  class="block text-xs">Версия {{ item.query.revision }}</span>
       </span>
     </NuxtLink>
+    <template v-for="(item, i) in items" :key="'owner'+i">
+      <MapsV2Facts v-if="item.owner" :item="item.owner" :fields="item.owner.fields" scope="узел" />
+    </template>
   </section>
   <details v-if="editor?.options().length" :key="at" class="mt-3 text-sm">
     <summary class="cursor-pointer font-medium">Добавить переход</summary>
@@ -62,7 +84,7 @@ async function submit() {
       <UInput v-model.trim="label" required maxlength="160" placeholder="Зачем переходить" aria-label="Подпись перехода" />
       <select v-model="kind" class="rounded border border-default bg-default p-2" aria-label="Тип цели" @change="target = ''">
         <option value="map">Карта</option><option value="node">Узел</option>
-        <option value="edge">Связь</option><option value="record">Документ</option>
+        <option v-if="at.startsWith('node:')" value="shared">Общее определение</option><option value="edge">Связь</option><option value="record">Документ</option>
       </select>
       <template v-if="kind !== 'record'">
         <select v-model="map" required class="min-w-0 rounded border border-default bg-default p-2" aria-label="Целевая карта">
@@ -71,7 +93,11 @@ async function submit() {
         </select>
         <UInput v-model.number="version" type="number" min="1" placeholder="Версия · по умолчанию текущая" aria-label="Закрепить версию" />
       </template>
-      <UInput v-if="kind !== 'map'" v-model.trim="target" required :placeholder="kind === 'record' ? 'D-0016' : 'ID элемента'" aria-label="ID цели" />
+      <select v-if="kind === 'shared'" v-model="target" required aria-label="Исходное понятие" class="min-w-0 rounded border border-default bg-default p-2">
+        <option value="" disabled>Выберите исходное понятие</option>
+        <option v-for="node in candidates" :key="node.id" :value="node.id">{{ node.title }} · {{ node.id }}</option>
+      </select>
+      <UInput v-else-if="kind !== 'map'"  v-model.trim="target" required :placeholder="kind === 'record' ? 'D-0016' : 'ID элемента'" aria-label="ID цели" />
       <UInput v-if="editor.reviewerRequired()" v-model.trim="reviewer" required placeholder="Логин проверяющего" aria-label="Проверяющий" />
       <UButton type="submit" :loading="busy">{{ editor.reviewerRequired() ? 'На проверку' : 'Опубликовать' }}</UButton>
       <p role="status">{{ message }}</p>

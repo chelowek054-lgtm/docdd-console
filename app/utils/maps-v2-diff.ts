@@ -17,8 +17,8 @@ function changes<T extends { id: string }>(before: readonly T[], after: readonly
 
 export function mapsV2Diff(before: MapV2Graph | undefined, after: MapV2Graph) {
   return {
-    nodes: changes(before?.nodes ?? [], after.nodes, node => [node.title, node.parent, node.type, node.description]),
-    edges: changes(before?.edges ?? [], after.edges, edge => [edge.from, edge.to, edge.type, edge.description])
+    nodes: changes(before?.nodes ?? [], after.nodes, node => [node.title, node.parent, node.type, node.description, node.values, node.observations, node.studies]),
+    edges: changes(before?.edges ?? [], after.edges, edge => [edge.from, edge.to, edge.type, edge.description, edge.values, edge.observations, edge.studies])
   };
 }
 

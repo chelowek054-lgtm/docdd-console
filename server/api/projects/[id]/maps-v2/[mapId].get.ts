@@ -26,11 +26,28 @@ export default defineEventHandler(async (event) => {
   const saved = files.atRevision(id, version ? Number(version) : undefined);
   if (!saved || saved.deletedAt) return fail(event, 404, 'map_not_found', 'Карта не найдена');
   const { graph, ...map } = saved;
+  if (query.view === 'concepts') {
+    const aliases = new Set(files.links().filter(link => link.shared && link.from.map === id).map(link => link.from.node));
+    return { nodes: graph.nodes.filter(node => !aliases.has(node.id)).map(node => ({ id: node.id, title: node.title })) };
+  }
   if (query.view === 'full') return { map, graph };
   const slice = readMapV2Slice(graph, query.group);
   if (!slice) return fail(event, 404, 'group_not_found', 'Группа не найдена');
-  const links = destinations(saved, files.links(),
+  const references = files.links().filter(link => link.from.map === id || ('map' in link.to && link.to.map === id));
+  const links = destinations(saved, references,
     (key, rev) => access.allows(key, 'read') ? files.atRevision(key, rev) : null,
     key => loadIndex(project.root).records.find(item => item.id === key && item.status === 'approved')?.title);
-  return { map, slice, links, canLink: !version && !access.agent && access.allows(id, 'edit'), findings: lintMapV2(graph, map.template ? mapV2TemplateRules(map.template) : MAP_V2_TEMPLATES[map.kind], 'update', map.childLimit) };
+  const studies = [...slice.nodes, ...slice.edges.flatMap(line => line.members)].flatMap(item => item.studies ?? []);
+  const bibliography = new Map<string, { doi: string; count: number }>();
+  const records = new Map<string, string>();
+  for (const study of studies) {
+    if (!study.doi) continue;
+    const doi = study.doi.toLowerCase();
+    bibliography.set(doi, { doi, count: (bibliography.get(doi)?.count ?? 0) + 1 });
+    if (study.basis && /^D-\d+$/.test(study.basis) && !records.has(study.basis)) {
+      const record = loadIndex(project.root).records.find(item => item.id === study.basis);
+      if (record) records.set(study.basis, record.status);
+    }
+  }
+  return { bibliography: [...bibliography.values()], records: Object.fromEntries(records), map, slice, links, canLink: !version && !access.agent && access.allows(id, 'edit'), findings: lintMapV2(graph, map.template ? mapV2TemplateRules(map.template) : MAP_V2_TEMPLATES[map.kind], 'update', map.childLimit) };
 });

@@ -13,10 +13,11 @@ const props = defineProps<{
   initial: { id: string; title: string; kind: MapV2Kind; childLimit: number; expected: number | null; nodes: MapV2Node[]; edges: MapV2Edge[] };
 }>();
 const emit = defineEmits<{ saved: []; cancel: [] }>();
+const historySize = (item?: MapV2Node | MapV2Edge) => item?.observations?.length ?? 0;
 const form = reactive({
   ...props.initial, reviewer: '',
-  nodes: props.initial.nodes.map(item => ({ ...item })),
-  edges: props.initial.edges.map(item => ({ ...item }))
+  nodes: structuredClone(toRaw(props.initial.nodes)),
+  edges: structuredClone(toRaw(props.initial.edges))
 });
 const busy = ref(false);
 const message = ref('');
@@ -152,6 +153,10 @@ function remove() {
       <USelect v-model="node.type" :items="[...rules.nodeTypes]" aria-label="Тип узла" />
       <UInput v-model="node.parent" aria-label="Родитель" placeholder="ID группы" />
       <UInput v-model="node.description" aria-label="Описание узла" placeholder="Описание" />
+      <details class="w-full">
+        <summary class="cursor-pointer text-sm">Данные и исследования · {{ node.id }}</summary>
+        <MapsV2Facts edit :saved="historySize(initial.nodes.find(n => n.id === node.id))" :item="node" :fields="notation?.fields ?? []" scope="узел" />
+      </details>
       <UButton type="button" variant="ghost" @click="removeNode(form.nodes.indexOf(node))">Убрать узел</UButton>
     </div>
     <UButton type="button" variant="soft" @click="addNode">Добавить узел</UButton>
@@ -168,6 +173,10 @@ function remove() {
       <UInput v-model="edge.to" aria-label="Куда" placeholder="Куда" required />
       <USelect v-model="edge.type" :items="[...rules.edgeTypes]" aria-label="Тип связи" />
       <UInput v-model="edge.description" aria-label="Описание связи" placeholder="Описание" />
+      <details class="w-full">
+        <summary class="cursor-pointer text-sm">Данные и исследования · {{ edge.id }}</summary>
+        <MapsV2Facts edit :saved="historySize(initial.edges.find(n => n.id === edge.id))" :item="edge" :fields="notation?.fields ?? []" scope="связь" />
+      </details>
       <UButton type="button" variant="ghost" @click="form.edges.splice(form.edges.indexOf(edge), 1)">Убрать связь</UButton>
     </div>
     <UButton type="button" variant="soft" @click="form.edges.push({ id: '', from: '', to: '', type: rules.edgeTypes[0] ?? '' })">Добавить связь</UButton>

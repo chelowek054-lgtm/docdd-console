@@ -1,3 +1,5 @@
+import { updateFacts } from '../domain/facts';
+import type { MapV2Revision } from '../infrastructure/files';
 import { DEFAULT_CHILD_LIMIT, MAP_V2_KINDS, type MapV2Edge, type MapV2Kind, type MapV2Node } from '../domain/graph';
 
 function object(value: unknown): Record<string, unknown> | null {
@@ -32,4 +34,15 @@ export function parseMapV2Input(value: unknown) {
     childLimit: row.childLimit ?? DEFAULT_CHILD_LIMIT,
     graph: { nodes: graph.nodes, edges: graph.edges }
   };
+}
+
+export function prepareFacts(current: MapV2Revision, graph: MapV2Revision['graph']) {
+  for (const kind of ['nodes', 'edges'] as const) {
+    const previous = new Map(current.graph[kind].map(item => [item.id, item] as const));
+    for (const item of graph[kind]) {
+      const old = previous.get(item.id);
+      if (old && !updateFacts(old, item, current.template?.fields ?? [])) return false;
+    }
+  }
+  return true;
 }
