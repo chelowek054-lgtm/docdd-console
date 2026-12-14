@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { defineEventHandler, getRouterParam, readBody } from 'h3';
 
-import { acceptMapV2Proposal, MAP_V2_TEMPLATES, mapV2Files, mapV2TemplateRules, needsConnectivityAcceptance, parseMapV2Input, prepareMapV2Proposal } from '../../../../../lib/maps-v2';
+import { loadIndex } from '../../../../../utils/index-service';
+import { destinations, type ViewLink, acceptMapV2Proposal, MAP_V2_TEMPLATES, mapV2Files, mapV2TemplateRules, needsConnectivityAcceptance, parseMapV2Input, prepareMapV2Proposal } from '../../../../../lib/maps-v2';
 import { fail } from '../../../../../utils/http';
 import { mapsV2Access } from '../../../../../utils/maps-v2-access';
 import { findProject } from '../../../../../utils/projects';
@@ -10,7 +11,8 @@ export default defineEventHandler(async (event) => {
   const project = await findProject(getRouterParam(event, 'id') ?? '');
   if (!project) return fail(event, 404, 'project_not_found', 'Проект не найден');
   const access = mapsV2Access(event, project.root);
-  const files = mapV2Files(project.root);
+  const root = project.root;
+  const files = mapV2Files(root);
   const body = await readBody<Record<string, unknown> | null>(event);
 
   if (body?.action === 'accept') {
@@ -35,6 +37,36 @@ export default defineEventHandler(async (event) => {
   }
 
   const id = body?.id;
+  if (body?.action === 'publish-link') {
+    if (access.agent || typeof id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,79}$/.test(id)
+      || !access.allows(id, 'read') || !access.allows(id, 'edit')) {
+      return fail(event, 403, 'map_write_forbidden', 'Нет права предложить переход');
+    }
+    const current = files.read(id);
+    if (!current || current.deletedAt || current.revision !== body.expected) return fail(event, 409, 'stale_map', 'Карта изменилась');
+    const { label, node, edge, map, record, targetNode, targetEdge, revision } = body;
+    if (typeof label !== 'string' || !label.trim() || label.length > 160 || (node && edge) || (targetNode && targetEdge)
+      || (record && (map || targetNode || targetEdge || revision))
+      || [node, edge, map, record, targetNode, targetEdge].some(value => value !== undefined && typeof value !== 'string')
+      || (revision !== undefined && typeof revision !== 'number')) {
+      return fail(event, 422, 'invalid_link', 'Проверьте адрес перехода');
+    }
+    const link: ViewLink = {
+      from: { map: id, ...(typeof node === 'string' && { node }), ...(typeof edge === 'string' && { edge }) },
+      label: label.trim(),
+      to: typeof record === 'string' ? { record } : {
+        map: String(map ?? ''), ...(typeof targetNode === 'string' && { node: targetNode }),
+        ...(typeof targetEdge === 'string' && { edge: targetEdge }), ...(typeof revision === 'number' && { revision })
+      }
+    };
+    const { proposal } = prepareMapV2Proposal({
+      id: randomUUID(), operation: 'publish-link', baseRevision: current.revision, author: access.login,
+      ...(typeof body.reviewer === 'string' ? { reviewer: body.reviewer.trim() } : {}),
+      draft: current, link
+    }, MAP_V2_TEMPLATES[current.kind], 'human', access.senior);
+    if (!proposal) return fail(event, 422, 'reviewer_required', 'Выберите другого уполномоченного проверяющего');
+    return persist(proposal);
+  }
   if (body?.action === 'publish-layout') {
     if (access.agent || typeof id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,79}$/.test(id) || !access.allows(id, 'edit')) {
       return fail(event, 403, 'map_write_forbidden', 'Нет права предложить раскладку');
@@ -93,7 +125,14 @@ export default defineEventHandler(async (event) => {
   return persist(proposal, findings);
 
   function persist(proposal: NonNullable<ReturnType<typeof prepareMapV2Proposal>['proposal']>, findings: unknown[] = []) {
-    if (proposal.stage === 'apply') {
+    if (proposal.operation === 'publish-link') {
+      const source = files.read(proposal.draft.id);
+      if (!source || source.deletedAt || !proposal.link || !destinations(source, [proposal.link],
+        (key, rev) => access.allows(key, 'read') ? files.atRevision(key, rev) : null,
+        key => loadIndex(root).records.find(item => item.id === key && item.status === 'approved')?.title
+      ).length) return fail(event, 422, 'invalid_link', 'Источник или цель недоступны');
+      if (proposal.stage === 'apply') files.publishLink(proposal.link);
+    } else if (proposal.stage === 'apply') {
       if (proposal.operation === 'create' && proposal.draft.kind !== 'custom' &&
           files.list().some(map => !map.deletedAt && map.kind === proposal.draft.kind)) {
         return fail(event, 409, 'map_kind_exists', 'Карта этого типа уже существует');

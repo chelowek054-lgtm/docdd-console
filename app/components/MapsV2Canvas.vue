@@ -6,7 +6,7 @@ import { MAP_V2_NOTATION } from '~~/server/lib/maps-v2/domain/templates';
 import type { MapV2Kind } from '~~/server/lib/maps-v2/domain/graph';
 
 type Slice = NonNullable<ReturnType<typeof readMapV2Slice>>;
-const props = defineProps<{ slice: Slice; kind: MapV2Kind; mapId: string; viewId: string; editing?: boolean; positions?: MapPositions | undefined; notation?: MapV2TemplateDefinition | undefined }>();
+const props = defineProps<{ links?: import('~~/server/lib/maps-v2/application/destinations').Destination[]; slice: Slice; kind: MapV2Kind; mapId: string; viewId: string; editing?: boolean; positions?: MapPositions | undefined; notation?: MapV2TemplateDefinition | undefined }>();
 const emit = defineEmits<{ select: [id: string]; open: [id: string]; selectArea: [ids: string[]]; proposeLayout: [positions: MapPositions] }>();
 const nodes = computed(() => [...props.slice.nodes, ...props.slice.outside].map(node => ({
   ...node, kind: node.type, summary: node.description
@@ -17,13 +17,20 @@ const indicators = computed(() => Object.fromEntries([
 ]));
 const edges = computed(() => props.slice.edges.flatMap(line => line.members.map(edge => ({
   from: line.from, to: line.to, type: line.type, summary: edge.description,
-  originalFrom: edge.from, originalTo: edge.to
+  originalId: edge.id, originalFrom: edge.from, originalTo: edge.to
 }))));
 </script>
 
 <template>
-  <LazyStandardMapGraph projected inspect-lines inspect-on-click review-layout :initial-positions="positions" :notation="notation ?? MAP_V2_NOTATION[kind]" :nodes="nodes" :edges="edges"
+  <LazyStandardMapGraph projected :linked-view="!!links" inspect-lines inspect-on-click review-layout :initial-positions="positions" :notation="notation ?? MAP_V2_NOTATION[kind]" :nodes="nodes" :edges="edges"
     :frame-title="slice.trail.at(-1)?.title" :endpoint-titles="slice.endpointTitles"
     :template="kind === 'custom' ? 'strategic' : kind" :map-id="mapId" :view-id="viewId" :indicators="indicators" :select-area="editing ?? false"
-    @select="emit('select', $event)" @open="emit('open', $event)" @select-area="emit('selectArea', $event)" @propose-layout="emit('proposeLayout', $event)" />
+    @select="emit('select', $event)" @open="emit('open', $event)" @select-area="emit('selectArea', $event)" @propose-layout="emit('proposeLayout', $event)">
+    <template #node-details="{ node }">
+      <MapsV2Destinations v-if="links" :links="links" :at="'node:' + node.id" />
+    </template>
+    <template #edge-details="{ member }">
+      <MapsV2Destinations v-if="links" :links="links" :at="'edge:' + member.originalId" />
+    </template>
+  </LazyStandardMapGraph>
 </template>

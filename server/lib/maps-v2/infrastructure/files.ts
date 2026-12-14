@@ -58,6 +58,14 @@ export function mapV2Files(root: string) {
   }
 
   const read = (id: string) => readJson<MapV2Revision>(path(id));
+  const history = (id: string, revision: number) => path(id, 'maps-v2/history/' + revision);
+  const atRevision = (id: string, revision?: number) => {
+    const current = read(id);
+    if (!current || current.deletedAt) return null;
+    if (revision === undefined || revision === current.revision) return current;
+    if (!Number.isSafeInteger(revision) || revision < 1 || revision > current.revision) return null;
+    return readJson<MapV2Revision>(history(id, revision));
+  };
   const proposalPath = (id: string) => path(id, 'maps-v2/proposals');
   const readProposal = (id: string) => readJson<MapV2Proposal>(proposalPath(id));
   const saveProposal = (proposal: MapV2Proposal) => writeJson(proposalPath(proposal.id), proposal);
@@ -77,12 +85,19 @@ export function mapV2Files(root: string) {
     const current = read(draft.id);
     if ((current?.revision ?? null) !== expected) return null;
     const saved = { ...draft, revision: (current?.revision ?? 0) + 1 };
+    if (current) writeJson(history(current.id, current.revision), current);
     writeJson(path(draft.id), saved);
     return saved;
   }
 
+  const published = path('published', 'maps-v2/links');
+  const links = () => readJson<import('../application/destinations').ViewLink[]>(published) ?? [];
   return {
-    read, save, readProposal, saveProposal,
+    links, publishLink: (link: import('../application/destinations').ViewLink) => {
+      const current = links();
+      if (!current.some(item => JSON.stringify(item) === JSON.stringify(link))) writeJson(published, [...current, link]);
+    },
+    atRevision, read, save, readProposal, saveProposal,
     grants: () => readJson<MapV2Grant[]>(path('grants', 'maps-v2/access')) ?? [],
     saveGrants: (grants: MapV2Grant[]) => writeJson(path('grants', 'maps-v2/access'), grants),
     list: () => listIds('maps-v2').flatMap(id => read(id) ?? []),

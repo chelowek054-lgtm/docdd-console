@@ -10,6 +10,7 @@ export interface MapV2Proposal {
   baseRevision: number | null;
   author: string;
   reviewer?: string;
+  link?: import('./destinations').ViewLink;
   stage: MapV2ReviewStage;
   draft: Draft;
 }
