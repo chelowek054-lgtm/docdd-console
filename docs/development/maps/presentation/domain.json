@@ -1,0 +1,42 @@
+{
+  "revision": 1,
+  "views": {
+    "[null,\"node:dev.group.acceptance\",1]": {
+      "node:dev.journal": {
+        "x": 284,
+        "y": 12
+      },
+      "node:dev.evidence": {
+        "x": 284,
+        "y": 116
+      },
+      "node:dev.review": {
+        "x": 284,
+        "y": 220
+      },
+      "node:dev.closed": {
+        "x": 556,
+        "y": 220
+      },
+      "node:dev.approval": {
+        "x": 12,
+        "y": 234
+      },
+      "node:dev.group.planning": {
+        "x": 12,
+        "y": 344
+      },
+      "node:dev.group.execution": {
+        "x": 12,
+        "y": 442
+      }
+    }
+  },
+  "history": [
+    {
+      "at": "2026-12-09T21:56:28.103Z",
+      "accountId": "local",
+      "kind": "layout"
+    }
+  ]
+}

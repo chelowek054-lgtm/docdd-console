@@ -1,0 +1,787 @@
+{
+  "id": "domain",
+  "kind": "domain",
+  "title": "Доменная карта",
+  "childLimit": 13,
+  "templateId": "domain",
+  "templateVersion": "1",
+  "actor": "architect",
+  "updatedAt": "2026-12-09T23:59:03.514Z",
+  "graph": {
+    "nodes": [
+      {
+        "id": "dev.project",
+        "kind": "context",
+        "title": "Проект",
+        "summary": "Граница документов, кода, прав и задач.",
+        "parent": "dev.group.access",
+        "declaredBy": "M-0112",
+        "type": "context",
+        "description": "Граница документов, кода, прав и задач.",
+        "sourceType": "context"
+      },
+      {
+        "id": "dev.people",
+        "kind": "actor",
+        "title": "Участники проекта",
+        "summary": "Автор, исполнитель и принимающий действуют с правами своей роли. Один человек может выполнять несколько ролей.",
+        "parent": "dev.group.access",
+        "declaredBy": "M-0112",
+        "type": "rule",
+        "description": "Автор, исполнитель и принимающий действуют с правами своей роли. Один человек может выполнять несколько ролей.",
+        "sourceType": "actor"
+      },
+      {
+        "id": "dev.channel",
+        "kind": "concept",
+        "title": "Канал работы",
+        "summary": "Вкладка, Claude Code, Codex CLI или прямой HTTP API обращаются к одной задаче.",
+        "sysdesign": [
+          "local-assistant.tab",
+          "server.http",
+          "server.mcp"
+        ],
+        "parent": "dev.group.access",
+        "declaredBy": "M-0112",
+        "type": "rule",
+        "description": "Вкладка, Claude Code, Codex CLI или прямой HTTP API обращаются к одной задаче.",
+        "sourceType": "concept"
+      },
+      {
+        "id": "dev.executor",
+        "kind": "actor",
+        "title": "Исполнитель попытки",
+        "summary": "Человек, локальная модель или внешний харнес ведёт назначенную попытку в её границах.",
+        "sysdesign": [
+          "local-assistant.session",
+          "external.harness"
+        ],
+        "parent": "dev.group.access",
+        "declaredBy": "M-0112",
+        "type": "rule",
+        "description": "Человек, локальная модель или внешний харнес ведёт назначенную попытку в её границах.",
+        "sourceType": "actor"
+      },
+      {
+        "id": "dev.intent",
+        "kind": "concept",
+        "title": "Намерение",
+        "summary": "Входящее описание задачи, исследования, разбора реализации или дефекта.",
+        "sysdesign": [
+          "server.inbox"
+        ],
+        "parent": "dev.group.planning",
+        "declaredBy": "M-0112",
+        "type": "rule",
+        "description": "Входящее описание задачи, исследования, разбора реализации или дефекта.",
+        "sourceType": "concept"
+      },
+      {
+        "id": "dev.routing",
+        "kind": "process",
+        "title": "Подготовка задачи",
+        "summary": "Уточняет цель, исключения и ожидаемый результат, связывает существующие документы и отмечает пробелы.",
+        "sysdesign": [
+          "server.inbox"
+        ],
+        "parent": "dev.group.planning",
+        "declaredBy": "M-0112",
+        "type": "rule",
+        "description": "Уточняет цель, исключения и ожидаемый результат, связывает существующие документы и отмечает пробелы.",
+        "sourceType": "process"
+      },
+      {
+        "id": "dev.task",
+        "kind": "aggregate",
+        "title": "Задача DocDD",
+        "summary": "Одна запись задачи с ожидаемым результатом, ответственностью, зависимостями и журналом.",
+        "sysdesign": [
+          "server.validation",
+          "server.work"
+        ],
+        "parent": "dev.group.planning",
+        "declaredBy": "M-0112",
+        "type": "aggregate",
+        "description": "Одна запись задачи с ожидаемым результатом, ответственностью, зависимостями и журналом.",
+        "sourceType": "aggregate"
+      },
+      {
+        "id": "dev.baseline",
+        "kind": "concept",
+        "title": "Основание работы",
+        "summary": "Актуальные требования, решения, контракты, карта, проверки и ревизии записей, на которые опирается задача.",
+        "parent": "dev.group.planning",
+        "declaredBy": "M-0112",
+        "type": "rule",
+        "description": "Актуальные требования, решения, контракты, карта, проверки и ревизии записей, на которые опирается задача.",
+        "sourceType": "concept"
+      },
+      {
+        "id": "dev.gate",
+        "kind": "rule",
+        "title": "Готовность к изменению",
+        "summary": "Код меняется по готовой задаче и действующему подтверждённому основанию. Проверка готовности принадлежит DocDD.",
+        "sysdesign": [
+          "server.validation"
+        ],
+        "parent": "dev.group.planning",
+        "declaredBy": "M-0112",
+        "type": "rule",
+        "description": "Код меняется по готовой задаче и действующему подтверждённому основанию. Проверка готовности принадлежит DocDD.",
+        "sourceType": "rule"
+      },
+      {
+        "id": "dev.profile",
+        "kind": "concept",
+        "title": "Входные инструкции",
+        "summary": "Короткие правила проекта, области и задачи со ссылками, версией и порядком применения.",
+        "parent": "dev.group.knowledge",
+        "declaredBy": "M-0112",
+        "type": "rule",
+        "description": "Короткие правила проекта, области и задачи со ссылками, версией и порядком применения.",
+        "sourceType": "concept"
+      },
+      {
+        "id": "dev.module",
+        "kind": "concept",
+        "title": "Область проекта",
+        "summary": "Владелец обязанности, смысловые границы, публичные входы, справки и способы проверки. Может соответствовать нескольким каталогам.",
+        "parent": "dev.group.knowledge",
+        "declaredBy": "M-0112",
+        "type": "rule",
+        "description": "Владелец обязанности, смысловые границы, публичные входы, справки и способы проверки. Может соответствовать нескольким каталогам.",
+        "sourceType": "concept"
+      },
+      {
+        "id": "dev.source",
+        "kind": "concept",
+        "title": "Источник знания",
+        "summary": "Документ, раздел, путь или символ кода с происхождением и ревизией. Внешний источник имеет URL и дату доступа.",
+        "sysdesign": [
+          "server.files",
+          "server.read"
+        ],
+        "parent": "dev.group.knowledge",
+        "declaredBy": "M-0112",
+        "type": "rule",
+        "description": "Документ, раздел, путь или символ кода с происхождением и ревизией. Внешний источник имеет URL и дату доступа.",
+        "sourceType": "concept"
+      },
+      {
+        "id": "dev.search",
+        "kind": "process",
+        "title": "Поиск по проекту",
+        "summary": "Разрешает точные идентификаторы, имена и пути, дополняет их поиском по словам и смыслу.",
+        "sysdesign": [
+          "server.search",
+          "local-assistant.retrieve"
+        ],
+        "parent": "dev.group.knowledge",
+        "declaredBy": "M-0112",
+        "type": "rule",
+        "description": "Разрешает точные идентификаторы, имена и пути, дополняет их поиском по словам и смыслу.",
+        "sourceType": "process"
+      },
+      {
+        "id": "dev.packet",
+        "kind": "concept",
+        "title": "Пакет задачи",
+        "summary": "Ограниченный по бюджету набор цели, правил, решений, входов, проверок и доступных действий со ссылками.",
+        "sysdesign": [
+          "server.search",
+          "local-assistant.retrieve"
+        ],
+        "parent": "dev.group.knowledge",
+        "declaredBy": "M-0112",
+        "type": "rule",
+        "description": "Ограниченный по бюджету набор цели, правил, решений, входов, проверок и доступных действий со ссылками.",
+        "sourceType": "concept"
+      },
+      {
+        "id": "dev.directory",
+        "kind": "concept",
+        "title": "Каталог операций",
+        "summary": "Описывает возможности по областям, версии контрактов, условия вызова и побочные эффекты.",
+        "sysdesign": [
+          "server.mcp",
+          "local-assistant.mcp"
+        ],
+        "parent": "dev.group.knowledge",
+        "declaredBy": "M-0112",
+        "type": "rule",
+        "description": "Описывает возможности по областям, версии контрактов, условия вызова и побочные эффекты.",
+        "sourceType": "concept"
+      },
+      {
+        "id": "dev.authority",
+        "kind": "rule",
+        "title": "Полномочия попытки",
+        "summary": "Проект, задача, исполнитель и операция сверяются при каждом вызове. Переход канала не расширяет доступ.",
+        "sysdesign": [
+          "server.http",
+          "server.mcp"
+        ],
+        "parent": "dev.group.access",
+        "declaredBy": "M-0112",
+        "type": "rule",
+        "description": "Проект, задача, исполнитель и операция сверяются при каждом вызове. Переход канала не расширяет доступ.",
+        "sourceType": "rule"
+      },
+      {
+        "id": "dev.attempt",
+        "kind": "aggregate",
+        "title": "Попытка выполнения",
+        "summary": "Отдельный запуск задачи с исполнителем, каналом, основанием, рабочей областью и событиями.",
+        "sysdesign": [
+          "server.local",
+          "server.jobs"
+        ],
+        "parent": "dev.group.execution",
+        "declaredBy": "M-0112",
+        "type": "aggregate",
+        "description": "Отдельный запуск задачи с исполнителем, каналом, основанием, рабочей областью и событиями.",
+        "sourceType": "aggregate"
+      },
+      {
+        "id": "dev.area",
+        "kind": "concept",
+        "title": "Рабочая область",
+        "summary": "Рабочее дерево задачи для кода или папка сессии для материалов. Результаты возвращаются в DocDD.",
+        "sysdesign": [
+          "server.work",
+          "local-assistant.workspace"
+        ],
+        "parent": "dev.group.execution",
+        "declaredBy": "M-0112",
+        "type": "rule",
+        "description": "Рабочее дерево задачи для кода или папка сессии для материалов. Результаты возвращаются в DocDD.",
+        "sourceType": "concept"
+      },
+      {
+        "id": "dev.feature",
+        "kind": "process",
+        "title": "Разработка изменения",
+        "summary": "Патч, обновлённые документы и карта, результаты проверок и открытые вопросы.",
+        "sysdesign": [
+          "server.local.feature"
+        ],
+        "parent": "dev.group.execution",
+        "declaredBy": "M-0112",
+        "type": "rule",
+        "description": "Патч, обновлённые документы и карта, результаты проверок и открытые вопросы.",
+        "sourceType": "process"
+      },
+      {
+        "id": "dev.research",
+        "kind": "process",
+        "title": "Исследование",
+        "summary": "Вопрос, проверенные источники, выводы и варианты решений. Веб-поиск включается отдельно.",
+        "sysdesign": [
+          "server.local.research",
+          "local-assistant.research"
+        ],
+        "parent": "dev.group.execution",
+        "declaredBy": "M-0112",
+        "type": "rule",
+        "description": "Вопрос, проверенные источники, выводы и варианты решений. Веб-поиск включается отдельно.",
+        "sourceType": "process"
+      },
+      {
+        "id": "dev.reverse",
+        "kind": "process",
+        "title": "Разбор реализации",
+        "summary": "Описание собственного или разрешённого проекта по путям, символам, контрактам и наблюдаемому поведению.",
+        "sysdesign": [
+          "server.local.reverse",
+          "server.maps"
+        ],
+        "parent": "dev.group.execution",
+        "declaredBy": "M-0112",
+        "type": "rule",
+        "description": "Описание собственного или разрешённого проекта по путям, символам, контрактам и наблюдаемому поведению.",
+        "sourceType": "process"
+      },
+      {
+        "id": "dev.attachment",
+        "kind": "concept",
+        "title": "Вложение",
+        "summary": "Изображение или документ, привязанные к проекту и попытке. Производный материал ссылается на оригинал.",
+        "sysdesign": [
+          "local-assistant.vision",
+          "local-assistant.workspace"
+        ],
+        "parent": "dev.group.execution",
+        "declaredBy": "M-0112",
+        "type": "rule",
+        "description": "Изображение или документ, привязанные к проекту и попытке. Производный материал ссылается на оригинал.",
+        "sourceType": "concept"
+      },
+      {
+        "id": "dev.result",
+        "kind": "concept",
+        "title": "Кандидат результата",
+        "summary": "Патч, отчёт исследования либо описание реализации с привязкой к попытке и основанию.",
+        "parent": "dev.group.execution",
+        "declaredBy": "M-0112",
+        "type": "rule",
+        "description": "Патч, отчёт исследования либо описание реализации с привязкой к попытке и основанию.",
+        "sourceType": "concept"
+      },
+      {
+        "id": "dev.evidence",
+        "kind": "concept",
+        "title": "Свидетельство",
+        "summary": "Ссылка на версию источника, отчёт проверки или наблюдение, подтверждающее конкретное утверждение.",
+        "parent": "dev.group.acceptance",
+        "declaredBy": "M-0112",
+        "type": "rule",
+        "description": "Ссылка на версию источника, отчёт проверки или наблюдение, подтверждающее конкретное утверждение.",
+        "sourceType": "concept"
+      },
+      {
+        "id": "dev.review",
+        "kind": "process",
+        "title": "Приёмка результата",
+        "summary": "Человек сопоставляет результат и свидетельства с ожидаемым результатом.",
+        "sysdesign": [
+          "server.work",
+          "server.validation"
+        ],
+        "parent": "dev.group.acceptance",
+        "declaredBy": "M-0112",
+        "type": "rule",
+        "description": "Человек сопоставляет результат и свидетельства с ожидаемым результатом.",
+        "sourceType": "process"
+      },
+      {
+        "id": "dev.approval",
+        "kind": "rule",
+        "title": "Адресное подтверждение",
+        "summary": "Подтверждение относится к конкретным документам, действию и проверенной версии результата.",
+        "sysdesign": [
+          "local-assistant.mcp",
+          "server.validation"
+        ],
+        "parent": "dev.group.acceptance",
+        "declaredBy": "M-0112",
+        "type": "rule",
+        "description": "Подтверждение относится к конкретным документам, действию и проверенной версии результата.",
+        "sourceType": "rule"
+      },
+      {
+        "id": "dev.journal",
+        "kind": "concept",
+        "title": "Журнал задачи",
+        "summary": "Фиксирует автора, попытку, существенные события, результат и решение о приёмке.",
+        "sysdesign": [
+          "server.records",
+          "server.jobs"
+        ],
+        "parent": "dev.group.acceptance",
+        "declaredBy": "M-0112",
+        "type": "rule",
+        "description": "Фиксирует автора, попытку, существенные события, результат и решение о приёмке.",
+        "sourceType": "concept"
+      },
+      {
+        "id": "dev.closed",
+        "kind": "event",
+        "title": "Задача принята",
+        "summary": "Решение человека и доказательства связаны с конкретным результатом. Статус закрытия выставляет DocDD.",
+        "parent": "dev.group.acceptance",
+        "declaredBy": "M-0112",
+        "type": "event",
+        "description": "Решение человека и доказательства связаны с конкретным результатом. Статус закрытия выставляет DocDD.",
+        "sourceType": "event"
+      },
+      {
+        "id": "dev.group.access",
+        "kind": "context",
+        "title": "Проект и доступ",
+        "summary": "Границы проекта, участники, каналы и полномочия.",
+        "declaredBy": "M-0112",
+        "type": "context",
+        "description": "Границы проекта, участники, каналы и полномочия.",
+        "sourceType": "context"
+      },
+      {
+        "id": "dev.group.planning",
+        "kind": "context",
+        "title": "Постановка и готовность",
+        "summary": "Уточняет намерение, фиксирует задачу и проверяет основания для старта.",
+        "declaredBy": "M-0112",
+        "type": "context",
+        "description": "Уточняет намерение, фиксирует задачу и проверяет основания для старта.",
+        "sourceType": "context"
+      },
+      {
+        "id": "dev.group.knowledge",
+        "kind": "context",
+        "title": "Знания и операции",
+        "summary": "Ведёт источники, поиск, инструкции и доступные операции.",
+        "declaredBy": "M-0112",
+        "type": "context",
+        "description": "Ведёт источники, поиск, инструкции и доступные операции.",
+        "sourceType": "context"
+      },
+      {
+        "id": "dev.group.execution",
+        "kind": "context",
+        "title": "Выполнение",
+        "summary": "Ведёт попытку и её результаты в разрешённой рабочей области.",
+        "declaredBy": "M-0112",
+        "type": "context",
+        "description": "Ведёт попытку и её результаты в разрешённой рабочей области.",
+        "sourceType": "context"
+      },
+      {
+        "id": "dev.group.acceptance",
+        "kind": "context",
+        "title": "Проверка и приёмка",
+        "summary": "Связывает проверяемые свидетельства с решением человека и историей задачи.",
+        "declaredBy": "M-0112",
+        "type": "context",
+        "description": "Связывает проверяемые свидетельства с решением человека и историей задачи.",
+        "sourceType": "context"
+      }
+    ],
+    "edges": [
+      {
+        "from": "dev.project",
+        "to": "dev.task",
+        "type": "triggers",
+        "summary": "Задачи живут в проекте",
+        "declaredBy": "M-0108",
+        "id": "legacy-1",
+        "description": "Задачи живут в проекте",
+        "sourceType": "owns"
+      },
+      {
+        "from": "dev.project",
+        "to": "dev.module",
+        "type": "triggers",
+        "summary": "Каталог областей проекта",
+        "declaredBy": "M-0108",
+        "id": "legacy-2",
+        "description": "Каталог областей проекта",
+        "sourceType": "owns"
+      },
+      {
+        "from": "dev.project",
+        "to": "dev.source",
+        "type": "triggers",
+        "summary": "Разрешённые источники проекта",
+        "declaredBy": "M-0108",
+        "id": "legacy-3",
+        "description": "Разрешённые источники проекта",
+        "sourceType": "owns"
+      },
+      {
+        "from": "dev.people",
+        "to": "dev.intent",
+        "type": "triggers",
+        "summary": "Формулирует намерение",
+        "declaredBy": "M-0108",
+        "id": "legacy-4",
+        "description": "Формулирует намерение",
+        "sourceType": "owns"
+      },
+      {
+        "from": "dev.channel",
+        "to": "dev.routing",
+        "type": "triggers",
+        "summary": "Ввод или поиск существующей задачи",
+        "declaredBy": "M-0108",
+        "id": "legacy-5",
+        "description": "Ввод или поиск существующей задачи",
+        "sourceType": "causes"
+      },
+      {
+        "from": "dev.intent",
+        "to": "dev.routing",
+        "type": "triggers",
+        "summary": "Цель и исходный запрос",
+        "declaredBy": "M-0108",
+        "id": "legacy-6",
+        "description": "Цель и исходный запрос",
+        "sourceType": "causes"
+      },
+      {
+        "from": "dev.routing",
+        "to": "dev.task",
+        "type": "triggers",
+        "summary": "Черновая или уточнённая задача",
+        "declaredBy": "M-0108",
+        "id": "legacy-7",
+        "description": "Черновая или уточнённая задача",
+        "sourceType": "causes"
+      },
+      {
+        "from": "dev.task",
+        "to": "dev.baseline",
+        "type": "triggers",
+        "summary": "Прослеживаемые требования, решения и проверки",
+        "declaredBy": "M-0108",
+        "id": "legacy-8",
+        "description": "Прослеживаемые требования, решения и проверки",
+        "sourceType": "owns"
+      },
+      {
+        "from": "dev.gate",
+        "to": "dev.attempt",
+        "type": "triggers",
+        "summary": "Разрешает изменение кода при готовности задачи",
+        "declaredBy": "M-0108",
+        "id": "legacy-9",
+        "description": "Разрешает изменение кода при готовности задачи",
+        "sourceType": "constrains"
+      },
+      {
+        "from": "dev.task",
+        "to": "dev.attempt",
+        "type": "triggers",
+        "summary": "Попытки с одним ID задачи",
+        "declaredBy": "M-0108",
+        "id": "legacy-10",
+        "description": "Попытки с одним ID задачи",
+        "sourceType": "owns"
+      },
+      {
+        "from": "dev.executor",
+        "to": "dev.attempt",
+        "type": "triggers",
+        "summary": "Назначенный исполнитель",
+        "declaredBy": "M-0108",
+        "id": "legacy-11",
+        "description": "Назначенный исполнитель",
+        "sourceType": "owns"
+      },
+      {
+        "from": "dev.authority",
+        "to": "dev.directory",
+        "type": "triggers",
+        "summary": "Разрешения на вызов операций",
+        "declaredBy": "M-0108",
+        "id": "legacy-12",
+        "description": "Разрешения на вызов операций",
+        "sourceType": "constrains"
+      },
+      {
+        "from": "dev.authority",
+        "to": "dev.search",
+        "type": "triggers",
+        "summary": "Права на документ, путь и область",
+        "declaredBy": "M-0108",
+        "id": "legacy-13",
+        "description": "Права на документ, путь и область",
+        "sourceType": "constrains"
+      },
+      {
+        "from": "dev.module",
+        "to": "dev.profile",
+        "type": "triggers",
+        "summary": "Правила и точки входа области",
+        "declaredBy": "M-0108",
+        "id": "legacy-14",
+        "description": "Правила и точки входа области",
+        "sourceType": "owns"
+      },
+      {
+        "from": "dev.module",
+        "to": "dev.directory",
+        "type": "triggers",
+        "summary": "Операции области",
+        "declaredBy": "M-0108",
+        "id": "legacy-15",
+        "description": "Операции области",
+        "sourceType": "owns"
+      },
+      {
+        "from": "dev.profile",
+        "to": "dev.packet",
+        "type": "triggers",
+        "summary": "Применимые инструкции",
+        "declaredBy": "M-0108",
+        "id": "legacy-16",
+        "description": "Применимые инструкции",
+        "sourceType": "relates"
+      },
+      {
+        "from": "dev.baseline",
+        "to": "dev.packet",
+        "type": "triggers",
+        "summary": "Подтверждённые основания задачи",
+        "declaredBy": "M-0108",
+        "id": "legacy-17",
+        "description": "Подтверждённые основания задачи",
+        "sourceType": "relates"
+      },
+      {
+        "from": "dev.source",
+        "to": "dev.search",
+        "type": "triggers",
+        "summary": "Текст, метаданные и версия",
+        "declaredBy": "M-0108",
+        "id": "legacy-18",
+        "description": "Текст, метаданные и версия",
+        "sourceType": "relates"
+      },
+      {
+        "from": "dev.search",
+        "to": "dev.packet",
+        "type": "triggers",
+        "summary": "Точные ссылки и релевантные фрагменты",
+        "declaredBy": "M-0108",
+        "id": "legacy-19",
+        "description": "Точные ссылки и релевантные фрагменты",
+        "sourceType": "causes"
+      },
+      {
+        "from": "dev.directory",
+        "to": "dev.packet",
+        "type": "triggers",
+        "summary": "Имена допустимых операций и ссылки на контракты",
+        "declaredBy": "M-0108",
+        "id": "legacy-20",
+        "description": "Имена допустимых операций и ссылки на контракты",
+        "sourceType": "relates"
+      },
+      {
+        "from": "dev.attempt",
+        "to": "dev.packet",
+        "type": "triggers",
+        "summary": "Пакет для текущего шага",
+        "declaredBy": "M-0108",
+        "id": "legacy-21",
+        "description": "Пакет для текущего шага",
+        "sourceType": "owns"
+      },
+      {
+        "from": "dev.attempt",
+        "to": "dev.area",
+        "type": "triggers",
+        "summary": "Изолированные рабочие материалы",
+        "declaredBy": "M-0108",
+        "id": "legacy-22",
+        "description": "Изолированные рабочие материалы",
+        "sourceType": "owns"
+      },
+      {
+        "from": "dev.area",
+        "to": "dev.feature",
+        "type": "triggers",
+        "summary": "Рабочее дерево задачи",
+        "declaredBy": "M-0108",
+        "id": "legacy-23",
+        "description": "Рабочее дерево задачи",
+        "sourceType": "relates"
+      },
+      {
+        "from": "dev.attachment",
+        "to": "dev.research",
+        "type": "triggers",
+        "summary": "Локальный анализ приложенного материала",
+        "declaredBy": "M-0108",
+        "id": "legacy-24",
+        "description": "Локальный анализ приложенного материала",
+        "sourceType": "relates"
+      },
+      {
+        "from": "dev.feature",
+        "to": "dev.result",
+        "type": "triggers",
+        "summary": "Патч и документы",
+        "declaredBy": "M-0108",
+        "id": "legacy-25",
+        "description": "Патч и документы",
+        "sourceType": "causes"
+      },
+      {
+        "from": "dev.research",
+        "to": "dev.result",
+        "type": "triggers",
+        "summary": "Выводы и источники",
+        "declaredBy": "M-0108",
+        "id": "legacy-26",
+        "description": "Выводы и источники",
+        "sourceType": "causes"
+      },
+      {
+        "from": "dev.reverse",
+        "to": "dev.result",
+        "type": "triggers",
+        "summary": "Карта того, как система устроена",
+        "declaredBy": "M-0108",
+        "id": "legacy-27",
+        "description": "Карта того, как система устроена",
+        "sourceType": "causes"
+      },
+      {
+        "from": "dev.result",
+        "to": "dev.evidence",
+        "type": "triggers",
+        "summary": "Свидетельства для проверки вывода или патча",
+        "declaredBy": "M-0108",
+        "id": "legacy-28",
+        "description": "Свидетельства для проверки вывода или патча",
+        "sourceType": "owns"
+      },
+      {
+        "from": "dev.result",
+        "to": "dev.review",
+        "type": "triggers",
+        "summary": "Результат готов к разбору",
+        "declaredBy": "M-0108",
+        "id": "legacy-29",
+        "description": "Результат готов к разбору",
+        "sourceType": "causes"
+      },
+      {
+        "from": "dev.approval",
+        "to": "dev.review",
+        "type": "triggers",
+        "summary": "Решение относится к указанной версии результата",
+        "declaredBy": "M-0108",
+        "id": "legacy-30",
+        "description": "Решение относится к указанной версии результата",
+        "sourceType": "constrains"
+      },
+      {
+        "from": "dev.review",
+        "to": "dev.closed",
+        "type": "triggers",
+        "summary": "Приёмка при выполненных критериях",
+        "declaredBy": "M-0108",
+        "id": "legacy-31",
+        "description": "Приёмка при выполненных критериях",
+        "sourceType": "causes"
+      },
+      {
+        "from": "dev.review",
+        "to": "dev.attempt",
+        "type": "triggers",
+        "summary": "При возврате создаётся новая попытка",
+        "declaredBy": "M-0108",
+        "id": "legacy-32",
+        "description": "При возврате создаётся новая попытка",
+        "sourceType": "causes"
+      },
+      {
+        "from": "dev.task",
+        "to": "dev.journal",
+        "type": "triggers",
+        "summary": "История решений и результата",
+        "declaredBy": "M-0108",
+        "id": "legacy-33",
+        "description": "История решений и результата",
+        "sourceType": "owns"
+      }
+    ]
+  },
+  "legacy": {
+    "source": "docdd-console",
+    "kind": "domain",
+    "excludedEdges": []
+  },
+  "revision": 1
+}
