@@ -159,3 +159,21 @@ test('reopens System Design groups after returning through breadcrumbs', async (
   await graph.locator('[data-card][aria-label="server"]').click();
   await expect(graph.locator('aside')).toContainText('server');
 });
+
+test('opens code groups on direct load and after breadcrumb return', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await login(page, 'reviewer');
+  await page.goto('/projects/browser-maps/maps?view=groups');
+  const graph = page.locator('[data-map-fullscreen]');
+  const cli = graph.locator('[data-card][aria-label="cli"]');
+  for (let i = 0; i < 2; i++) {
+    await expect(cli).toBeVisible({ timeout: 15000 });
+    await cli.dblclick();
+    await expect(page).toHaveURL(/[?&]group=cli/);
+    await expect(cli).toHaveCount(0);
+    await graph.locator('nav button').first().click();
+    await expect(cli).toBeVisible();
+  }
+  expect(errors).toEqual([]);
+});

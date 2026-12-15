@@ -53,3 +53,12 @@ writeFileSync(join(docs, 'maps-v2', 'links', 'published.json'), JSON.stringify([
   { from: { map: 'trophic', edge: 'ration' }, label: 'Изучить источник', to: { record: 'D-0016' } },
   { from: { map: 'sample', node: 'alpha' }, label: 'Закрытый переход', to: { map: 'water', node: 'fish' } }
 ]));
+mkdirSync(join(docs, 'maps'), { recursive: true });
+writeFileSync(join(docs, 'maps', 'M-0001-code.md'), [
+  '---', 'id: M-0001', 'type: map', 'title: Code', 'status: approved',
+  'created: 2026-12-15', 'updated: 2026-12-15', '---', '', '```docdd-codemap',
+  JSON.stringify({ added: {
+    modules: ['cli/run.ts', 'cli/check.ts', 'server/api.ts'].map(id => ({ id, title: id, layer: 'app', summary: id })),
+    imports: []
+  } }), '```', ''
+].join('\n'));

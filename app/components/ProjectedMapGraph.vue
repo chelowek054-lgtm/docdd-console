@@ -1,6 +1,13 @@
 <script setup lang="ts">
 import type { MermaidEdge, MermaidOutput } from '~/utils/map-mermaid';
 
+// При обновлении данных до загрузки холста Vue нужен собственный DOM-якорь,
+// независимый от Suspense страницы Nuxt.
+const GraphCanvas = defineAsyncComponent({
+  loader: () => import('./StandardMapGraph.client.vue'),
+  suspensible: false
+});
+
 const props = defineProps<{ graph: MermaidOutput; template: string; viewId: string; frameTitle?: string; mapId: string }>();
 const emit = defineEmits<{ select: [id: string]; open: [id: string]; relation: [edge: MermaidEdge]; clear: [] }>();
 const nodes = computed(() => {
@@ -50,9 +57,11 @@ defineExpose({
 </script>
 
 <template>
-  <LazyStandardMapGraph ref="canvas" projected :inspect-lines="!!graph.functionalLines" :template="template" :nodes="nodes" :edges="edges" :view-id="viewId" :map-id="mapId" :indicators="indicators" :frame-title="frameTitle" :frame-hierarchy="graph.frameHierarchy"
-    @select="emit('select', $event)" @open="emit('open', $event)"
-    @relation="onRelation" @clear="emit('clear')">
-    <template #navigation><slot name="navigation" /></template>
-  </LazyStandardMapGraph>
+  <ClientOnly>
+    <GraphCanvas ref="canvas" projected :inspect-lines="!!graph.functionalLines" :template="template" :nodes="nodes" :edges="edges" :view-id="viewId" :map-id="mapId" :indicators="indicators" :frame-title="frameTitle" :frame-hierarchy="graph.frameHierarchy"
+      @select="emit('select', $event)" @open="emit('open', $event)"
+      @relation="onRelation" @clear="emit('clear')">
+      <template #navigation><slot name="navigation" /></template>
+    </GraphCanvas>
+  </ClientOnly>
 </template>
