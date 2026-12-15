@@ -604,7 +604,7 @@ const kindCounts = computed(() => {
   return counts;
 });
 
-function goCap(query: { capview?: string; capgroup?: string }) {
+function goCap(query: { capview?: string; capgroup?: string; open?: string; depth?: string }) {
   selection.value = null;
   void router.push({ query: { ...route.query, capview: undefined, capgroup: undefined, depth: undefined, open: undefined, ...query } });
 }
@@ -790,7 +790,7 @@ function onNodeDblClick(id: string) {
     if (node.expandable && node.flowGroup.type === 'code') void router.push({ query: { ...route.query, open: node.flowGroup.id, depth: '1' } });
     else if (flowMode.value === 'groups') enterFlow(node.flowGroup);
   }
-  if (shown.value === 'functional' && node?.capabilityGroup && !node.ghost) goCap({ open: node.capabilityGroup, depth: '1' });
+  if (shown.value === 'functional' && node?.capabilityGroup) goCap({ open: node.capabilityGroup, depth: '1' });
 }
 /** «Открыть группу» из карточки: на потоках — группа кода, на кодовой карте — группа модулей. */
 function openGroupFromCard(groupId: string) {

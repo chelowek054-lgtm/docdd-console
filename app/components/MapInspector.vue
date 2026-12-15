@@ -233,10 +233,11 @@ const nodeSummary = computed(() => (props.selection?.kind === 'node' ? props.sel
     :ui="{ overlay: 'z-50', content: `z-50 ${wide ? 'max-w-[96vw]' : 'max-w-xl'}` }"
   >
     <template #header>
-      <div v-if="selection" class="flex w-full items-start gap-2">
+      <div v-if="selection" class="flex w-full items-start gap-3">
+        <UIcon :name="selection.kind === 'group' ? 'i-lucide-layers' : selection.kind === 'node' ? 'i-lucide-box' : 'i-lucide-waypoints'" class="size-8 shrink-0 text-primary" />
         <div class="min-w-0 flex-1">
-          <h2 v-if="selection.kind === 'node'" class="truncate font-medium">{{ selection.title ?? selection.id }}</h2>
-          <h2 v-else-if="selection.kind === 'group'" class="truncate font-medium">{{ selection.title }}</h2>
+          <h2 v-if="selection.kind === 'node'" class="break-words text-xl font-bold tracking-tight">{{ selection.title ?? selection.id }}</h2>
+          <h2 v-else-if="selection.kind === 'group'" class="break-words text-xl font-bold tracking-tight">{{ selection.title }}</h2>
           <h2 v-else-if="selection.kind === 'link'" class="font-medium">
             {{ selection.fromTitle }} → {{ selection.toTitle }}
           </h2>

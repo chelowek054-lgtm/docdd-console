@@ -8,7 +8,7 @@ async function login(page: Page, login: string) {
   expect(response.ok()).toBe(true);
   await page.goto(path);
   await expect(page.getByRole('heading', { name: 'Карты V2' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Alpha', exact: false })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Alpha( edited)?$/ })).toBeVisible();
 }
 
 test('selects and edits nodes, reviews a team layout, and previews template changes', async ({ page, browser }) => {
@@ -126,4 +126,36 @@ test('публикация перехода из инспектора', async ({
   await panel.getByLabel('Целевая карта').selectOption('trophic');
   await panel.getByRole('button', { name: 'Опубликовать' }).click();
   await expect(panel.getByRole('link', { name: /Смотреть пищевую сеть/ })).toBeVisible();
+});
+
+test('шеврон, выбор и закрытие инспектора работают независимо', async ({ page }) => {
+  await login(page, 'reviewer');
+  const card = page.locator('[data-card="alpha"]');
+  const toggle = card.getByRole('button', { name: /^Описание · Alpha/ });
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await card.press('Enter');
+  await expect(page.locator('aside').filter({ hasText: /Alpha/ })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(card).toBeFocused();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+});
+
+test('reopens System Design groups after returning through breadcrumbs', async ({ page }) => {
+  await login(page, 'reviewer');
+  const nodes = ['server', 'client'].flatMap(id => [
+    { id, title: id, kind: 'group' },
+    { id: id + '-child', title: id + ' child', kind: 'component', parent: id }
+  ]);
+  await page.route('**/map?kind=sysdesign', route => route.fulfill({ json: { sysdesign: { nodes, standards: [], relations: [] } } }));
+  await page.goto('/projects/browser-maps/maps?rmap=sysdesign');
+  const graph = page.locator('[data-map-fullscreen]');
+  for (const id of ['server', 'client', 'server']) {
+    await graph.locator(`[data-card][aria-label="${id}"]`).dblclick();
+    await expect(graph.locator(`[data-card][aria-label="${id} child"]`)).toBeVisible();
+    await graph.locator('nav button').first().click();
+    await expect(page).not.toHaveURL(/group-sysdesign/);
+  }
+  await graph.locator('[data-card][aria-label="server"]').click();
+  await expect(graph.locator('aside')).toContainText('server');
 });

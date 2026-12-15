@@ -27,7 +27,7 @@ const edges = computed(() => props.graph.functionalLines ?? props.graph.edges.ma
 })));
 const indicators = computed(() => Object.fromEntries(Object.entries(props.graph.nodes).map(([id, node]) => [id, {
   muted: Boolean(node.ghost || node.pending),
-  expandable: !node.ghost && Boolean(node.expandable || node.group || node.capabilityGroup || node.flowGroup),
+  expandable: Boolean(node.capabilityGroup || node.group || node.flowGroup || (!node.ghost && node.expandable)),
   ...(node.group ? {
     children: node.group.moduleCount,
     incoming: node.group.usedBy.reduce((sum, edge) => sum + edge.count, 0),

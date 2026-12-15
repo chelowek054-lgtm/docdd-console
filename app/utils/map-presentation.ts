@@ -1,3 +1,4 @@
+import { CARD_EXTRA, cardRoutes } from './map-card-layout';
 import { NODE_HEIGHT, NODE_WIDTH, type FlowCapability, type FlowNode, type FlowRelation } from './map-flow';
 import { MAP_SHAPES } from './map-shapes';
 import type { MapStandard } from '../../server/lib/map-core';
@@ -404,7 +405,7 @@ function lineHitsCard(line: ReturnType<typeof mapLinePorts>, card: FlowNode) {
 
 export const GROUP_LINK_WIDTH = 3;
 
-export function mapFrames(all: FlowCapability[], visible: FlowNode[], external: ReadonlySet<string>) {
+export function mapFrames(all: FlowCapability[], visible: FlowNode[], external: ReadonlySet<string>, expanded: ReadonlySet<string> = new Set()) {
   const byId = new Map(all.map((node) => [node.id, node]));
   const bounds = new Map<string, { title: string; left: number; top: number; right: number; bottom: number }>();
   for (const node of visible) {
@@ -421,7 +422,7 @@ export function mapFrames(all: FlowCapability[], visible: FlowNode[], external: 
         left: Math.min(other?.left ?? Infinity, x - padding),
         top: Math.min(other?.top ?? Infinity, y - padding - header),
         right: Math.max(other?.right ?? -Infinity, x + NODE_WIDTH + padding),
-        bottom: Math.max(other?.bottom ?? -Infinity, y + NODE_HEIGHT + padding)
+        bottom: Math.max(other?.bottom ?? -Infinity, y + NODE_HEIGHT + padding + (expanded.has(node.id) ? CARD_EXTRA : 0))
       });
       padding += FRAME_PADDING;
       header += FRAME_HEADER;
@@ -454,27 +455,29 @@ const xml = (value: string) => value.replace(/[&<>"']/g, (char) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;'
 }[char] ?? char));
 
-export function mapSvg(nodes: FlowNode[], lines: VisibleLine<unknown>[], frames: ReturnType<typeof mapFrames>, standard: MapStandard, dark: boolean) {
+export function mapSvg(nodes: FlowNode[], lines: VisibleLine<unknown>[], frames: ReturnType<typeof mapFrames>, standard: MapStandard, dark: boolean, expanded: ReadonlySet<string> = new Set()) {
   const byId = new Map([...nodes, ...frames.map(frameEndpoint)].map((node) => [node.id, node]));
   const background = dark ? '#111827' : '#ffffff';
   const foreground = dark ? '#f1f5f9' : '#172033';
   const frameIds = new Set(frames.map((frame) => frame.id));
-  const boxes = [...frames, ...nodes.map(({ position: { x, y } }) => ({ left: x, top: y, right: x + NODE_WIDTH, bottom: y + NODE_HEIGHT }))];
+  const boxes = [...frames, ...nodes.map(({ id, position: { x, y } }) => ({ left: x, top: y, right: x + NODE_WIDTH, bottom: y + NODE_HEIGHT + (expanded.has(id) ? CARD_EXTRA : 0) }))];
   const left = Math.min(0, ...boxes.map((box) => box.left)) - 24;
   const top = Math.min(0, ...boxes.map((box) => box.top)) - 24;
   const width = Math.max(0, ...boxes.map((box) => box.right)) - left + 24;
   const height = Math.max(0, ...boxes.map((box) => box.bottom)) - top + 24;
   const outlines = frames.map((f) => `<rect x="${f.left}" y="${f.top}" width="${f.right-f.left}" height="${f.bottom-f.top}" rx="8" fill="none" stroke="${foreground}" opacity=".5"/><text x="${f.left+8}" y="${f.top+16}">${xml(f.title)}</text>`);
+  const routeLine = cardRoutes([...byId.values()], lines, expanded);
   const connections = lines.flatMap((line) => {
     const a = byId.get(line.from), b = byId.get(line.to);
     if (!a || !b) return [];
-    const { x1, y1, x2, y2 } = mapLinePorts(a, b);
+    const { path, x, y } = routeLine(line, mapLinePorts(a, b));
     const { width, opacity } = mapLinkAppearance(line.level, frameIds.has(line.from) || frameIds.has(line.to));
-    return [`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${foreground}" stroke-width="${width}" stroke-opacity="${opacity}" marker-end="url(#arrow)"${line.twoWay ? ' marker-start="url(#arrow)"' : ''}/>${line.count > 1 ? `<text x="${(x1+x2)/2}" y="${(y1+y2)/2-4}" text-anchor="middle">${line.count}</text>` : ''}`];
+    return [`<path fill="none" d="${path}" stroke="${foreground}" stroke-width="${width}" stroke-opacity="${opacity}" marker-end="url(#arrow)"${line.twoWay ? ' marker-start="url(#arrow)"' : ''}/>${line.count > 1 ? `<text x="${x}" y="${y-4}" text-anchor="middle">${line.count}</text>` : ''}`];
   });
-  const cards = nodes.map(({ data, position }) => {
+  const cards = nodes.map(({ id, data, position }) => {
+    const more = expanded.has(id) ? `<rect y="84" width="240" height="${CARD_EXTRA}" rx="8" fill="${background}" stroke="${xml(data.color)}"/>${(data.summary || '').match(/.{1,28}/gu)?.slice(0, 5).map((part, i) => `<text x="10" y="${104 + i * 17}">${xml(part)}</text>`).join('') ?? ''}` : '';
     const shape = standard.nodeKinds.find((kind) => kind.id === data.kind)?.shape ?? 'rounded';
-    return `<g transform="translate(${position.x} ${position.y})"><svg width="${NODE_WIDTH}" height="${NODE_HEIGHT}" viewBox="0 0 100 60" preserveAspectRatio="none"><path d="${MAP_SHAPES[shape]}" fill="${background}" stroke="${xml(data.color)}" stroke-width="2" vector-effect="non-scaling-stroke"/></svg><text x="16" y="30" fill="${xml(data.color)}">${xml(data.kindTitle.substring(0,32))}</text><text x="16" y="54"><title>${xml(data.title)}</title>${xml(data.title.length > 28 ? data.title.slice(0,27) + '…' : data.title)}</text></g>`;
+    return `<g transform="translate(${position.x} ${position.y})"><svg width="${NODE_WIDTH}" height="${NODE_HEIGHT}" viewBox="0 0 100 60" preserveAspectRatio="none"><path d="${MAP_SHAPES[shape]}" fill="${background}" stroke="${xml(data.color)}" stroke-width="2" vector-effect="non-scaling-stroke"/></svg><text x="16" y="30" fill="${xml(data.color)}">${xml(data.kindTitle.substring(0,32))}</text><text x="16" y="54"><title>${xml(data.title)}</title>${xml(data.title.length > 28 ? data.title.slice(0,27) + '…' : data.title)}</text>${more}</g>`;
   });
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${left} ${top} ${width} ${height}" width="${width}" height="${height}"><defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto-start-reverse"><path d="M0 0L8 4L0 8Z" fill="${foreground}"/></marker></defs><rect x="${left}" y="${top}" width="${width}" height="${height}" fill="${background}"/><g font-family="system-ui,sans-serif" font-size="13" fill="${foreground}">${[...outlines,...connections,...cards].join('')}</g></svg>`;
 }

@@ -254,7 +254,7 @@ function onNodeClick(key: string) {
 function onNodeDblClick(key: string) {
   const node = graph.value.nodes?.[key];
   // Узел обзора и свёрнутая подгруппа на любой глубине открываются одинаково.
-  if (node?.capabilityGroup && !node.ghost) enterGroup(node.capabilityGroup);
+  if (node?.capabilityGroup) enterGroup(node.capabilityGroup);
 }
 const titles = computed<Record<string, string>>(() => Object.fromEntries(tree.value.map((node) => [node.id, node.title ?? node.id])));
 

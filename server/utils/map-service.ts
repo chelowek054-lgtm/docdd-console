@@ -26,6 +26,7 @@ export interface ProjectMapResult extends ProjectMap {
   functional: ProjectMap['functional'] & { history: CourseEntry[] };
   /** Доменная карта, раскрытая до слоёв, модулей и файлов по корням контекстов (R-0119). */
   domainTree: ContextTree[];
+  capabilityTitles?: Record<string, string>;
 }
 
 export function buildProjectMap(root: string): ProjectMapResult {
@@ -44,6 +45,11 @@ export function buildProjectMap(root: string): ProjectMapResult {
     .map((record) => ({ id: record.id, change: parseMapRecord(record.body).change }));
 
   const folded = foldMaps(changes);
+  const titles = new Map<string, string>();
+  for (const { change } of changes) {
+    for (const item of change?.functional?.removed?.capabilities ?? []) titles.delete(item.id);
+    for (const item of change?.functional?.added?.capabilities ?? []) if (item.title) titles.set(item.id, item.title);
+  }
   // Сверяем только то, что дожило до сложенной картины: ребро, которое
   // позже перекрыто более новой картой, в счётчик уже не попадает — это то
   // же самое ребро, что видит экран, а не история черновиков поверх него.
@@ -78,6 +84,7 @@ export function buildProjectMap(root: string): ProjectMapResult {
   return {
     ...folded,
     functional: { ...folded.functional, history },
+    capabilityTitles: Object.fromEntries(titles),
     domainTree: contextTrees(folded.domain, folded.codemap.modules, workspace.codeFiles ?? []),
     unverified: countUnverified(folded)
   };
@@ -163,7 +170,7 @@ export function mapKindView(full: ProjectMapResult, kind: MapKind): Record<strin
   };
   const part: Record<MapKind, Record<string, unknown>> = {
     functional: { functional: full.functional },
-    domain: { domain: full.domain, domainTree: full.domainTree },
+    domain: { domain: full.domain, domainTree: full.domainTree, capabilityTitles: full.capabilityTitles },
     sysdesign: { sysdesign: full.sysdesign },
     codebase: { codemap: full.codemap },
     flows: { dataflow: full.dataflow },

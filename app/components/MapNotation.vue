@@ -5,7 +5,7 @@ import { MAP_SHAPES } from '~/utils/map-shapes';
 /**
  * «Обозначения» карты (R-0143, A-0010 п. 4–6): легенда из стандарта типа, а не из кода компонента —
  * новый шаблон приносит свой стандарт и интерфейс не правит. Цвета — токены, значение по теме.
- * Свёрнуто по умолчанию: нужно, когда читаешь карту впервые.
+ * Легенда раскрыта при первом показе.
  */
 const props = defineProps<{ template: string; visualStandard?: MapStandard | undefined }>();
 const { t } = useT();
@@ -16,7 +16,7 @@ const rows = computed(() => (standard.value ? legendOf(standard.value) : []));
 const theme = computed(() => (colorMode.value === 'dark' ? 'dark' : 'light'));
 const color = (name?: string) => name?.startsWith('#') ? name : name ? tokenColor(name, theme.value) ?? undefined : undefined;
 const DASH: Record<string, string | undefined> = { solid: undefined, dashed: '6 4', dotted: '2 3' };
-const open = ref(Boolean(props.visualStandard));
+const open = ref(true);
 </script>
 
 <template>
@@ -29,7 +29,7 @@ const open = ref(Boolean(props.visualStandard));
       <p v-if="!visualStandard" class="text-muted">{{ standard.question }}. {{ t('maps.notation.sources') }}: {{ standard.sources.map((item) => item.name).join('; ') }}.</p>
       <div class="flex flex-wrap gap-x-4 gap-y-1">
         <span v-for="row in rows.filter((item) => item.kind === 'node')" :key="`n-${row.id}`" class="flex items-center gap-1">
-          <svg v-if="visualStandard && row.shape" width="22" height="14" viewBox="0 0 100 60" aria-hidden="true">
+          <svg v-if="row.shape" width="22" height="14" viewBox="0 0 100 60" aria-hidden="true">
             <path :d="MAP_SHAPES[row.shape]" fill="var(--ui-bg)" :stroke="color(row.color)" stroke-width="1.5" vector-effect="non-scaling-stroke" />
           </svg>
           <template v-else>

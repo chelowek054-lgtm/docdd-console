@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { cardRoutes, expandedCards, CARD_EXTRA } from '~/utils/map-card-layout';
 import { Controls } from '@vue-flow/controls';
-import { Handle, MarkerType, Position, VueFlow, useVueFlow } from '@vue-flow/core';
+import { BaseEdge, Handle, MarkerType, Position, VueFlow, useVueFlow } from '@vue-flow/core';
 import ELK from 'elkjs/lib/elk.bundled.js';
 import '@vue-flow/core/dist/style.css';
 import '@vue-flow/core/dist/theme-default.css';
@@ -67,6 +68,11 @@ function toggleFullscreen() {
   }
 }
 function exitOnEscape(event: KeyboardEvent) {
+  if (event.key === 'Escape' && (selectedNode.value || link.value)) {
+    emit('clear');
+    dismissInspector();
+    return;
+  }
   if (event.key === 'Escape' && fullscreen.value && !document.fullscreenElement) setExpanded(false);
 }
 onMounted(() => {
@@ -103,7 +109,7 @@ function textBox(kind: string) {
   const safeInset = shape === 'diamond' ? 65 : shape === 'cloud' ? 46
     : shape === 'circle' ? 39 : shape === 'hexagon' ? 30 : shape === 'note' ? 27 : 14;
   const padding = Math.max(safeInset, safeInset + 12 + (nodeStyles.value.get(kind)?.padding ?? 0));
-  return { insetInline: `${padding}px`, top: shape === 'person' ? '22px' : '10px', bottom: '6px' };
+  return { left: `${padding}px`, right: `${Math.max(padding, 38)}px`, top: shape === 'person' ? '22px' : '10px', bottom: '6px' };
 }
 const route = useRoute();
 const router = useRouter();
@@ -129,7 +135,7 @@ type Viewport = NodePosition & { zoom: number };
 const { state: shared, pending: sharedPending, publishing, issue: presentationIssue, load, publish } =
   useSharedMapLayout(projectId, computed(() => props.reviewLayout ? '' : logicalMap.value));
 const sharedPositions = computed(() => props.initialPositions ?? (props.reviewLayout ? undefined : shared.value?.views[viewKey.value]));
-function readLayout(): { positions?: MapPositions; viewport?: Viewport; exact?: boolean; automatic?: boolean } {
+function readLayout(): { positions?: MapPositions; viewport?: Viewport; manualZoom?: boolean; exact?: boolean; automatic?: boolean } {
   try {
     return JSON.parse(localStorage.getItem(storageKey.value) ?? localStorage.getItem(legacyStorageKey.value) ?? '{}') ?? {};
   } catch {
@@ -145,13 +151,29 @@ function saveLayout(layout: ReturnType<typeof readLayout>) {
 }
 function savePosition(node: { id: string; position: NodePosition }) {
   const previous = placed.value;
+  const original = previous.find(n => n.id === node.id);
+  const visual = displayed.value.find(n => n.id === node.id);
+  if (original && visual) node = { ...node, position: { x: node.position.x, y: node.position.y - (visual.position.y - original.position.y) } };
   const next = previous.map((item) => item.id === node.id ? { ...item, position: node.position } : item);
   storePositions(frameCollision(frameNodes.value, next, externalNodes.value) ? [...previous] : next);
 }
+let manualZoom = false;
+function fitCards() {
+  const box = fullscreenRoot.value?.querySelector('.vue-flow')?.getBoundingClientRect();
+  if (!box || !displayed.value.length || !box.width || !box.height) return;
+  const cards = displayed.value;
+  const left = Math.min(...cards.map(n => n.position.x), ...frames.value.map(f => f.left));
+  const top = Math.min(...cards.map(n => n.position.y), ...frames.value.map(f => f.top));
+  const right = Math.max(...cards.map(n => n.position.x + 240), ...frames.value.map(f => f.right));
+  const bottom = Math.max(...cards.map(n => n.position.y + 84 + (expanded.value.has(n.id) ? CARD_EXTRA : 0)), ...frames.value.map(f => f.bottom));
+  const zoom = Math.max(0.1, Math.min(1.45, (box.width - 44) / (right - left), (box.height - 44) / (bottom - top)));
+  manualZoom = false;
+  void setViewport({ x: (box.width - (left + right) * zoom) / 2, y: (box.height - (top + bottom) * zoom) / 2, zoom });
+}
 function restoreViewport() {
   const viewport = readLayout().viewport;
-  if (viewport) void setViewport(viewport);
-  else void fitView({ padding: 0.2, minZoom: 0.32 });
+  if (viewport) { manualZoom = readLayout().manualZoom ?? false; void setViewport(viewport); }
+  else fitCards();
 }
 const indicators = computed(() => props.projected ? props.indicators ?? {} : Object.fromEntries(scope.value.groups));
 const scope = computed(() => mapScope(browseNodes.value, props.edges, open.value, depth.value));
@@ -159,7 +181,7 @@ const trail = computed(() => scope.value.path.map((node) => ({ id: node.id, titl
 const orphanCount = computed(() => props.projected ? 0 : isolatedMapNodes(props.nodes, props.edges).size);
 const selectedNode = ref<string>();
 const selectedEdge = ref<string>();
-const detail = computed(() => props.nodes.find((node) => node.id === selectedNode.value));
+const detail = computed(() => props.projected && !props.notation ? undefined : props.nodes.find((node) => node.id === selectedNode.value));
 const link = computed(() => lines.value.find((edge) => edge.id === selectedEdge.value));
 const titleOf = computed(() => new Map([
   ...Object.entries(props.endpointTitles ?? {}),
@@ -182,12 +204,17 @@ function enter(id?: string) {
 }
 function pickNode(id: string) {
   emit('select', id);
-  if (props.projected && !props.notation) return;
+  if (props.projected && !props.notation) {
+    selectedEdge.value = undefined;
+    selectedNode.value = id;
+    return;
+  }
   clearSelection();
   selectedNode.value = id;
   rememberSelection(id);
 }
 function pickEdge(edge: { id: string }) {
+  cancelClick();
   const line = lines.value.find((item) => item.id === edge.id);
   if (props.projected && !props.inspectLines && line?.members.length === 1) {
     const member = line.members[0]!;
@@ -198,15 +225,27 @@ function pickEdge(edge: { id: string }) {
   rememberSelection(undefined, line?.members[0]?.members[0]?.originalId);
 }
 function openNode(id: string) {
+  cancelClick();
   if (props.projected) emit('open', id);
   else if (scope.value.groups.has(id)) enter(id);
 }
 function canOpenNode(id: string) {
   return props.projected ? props.indicators?.[id]?.expandable === true : scope.value.groups.has(id);
 }
-function activateNode(id: string) {
-  if (!props.inspectOnClick && canOpenNode(id)) openNode(id);
+let pendingClick: ReturnType<typeof setTimeout> | undefined;
+function cancelClick() {
+  clearTimeout(pendingClick);
+  pendingClick = undefined;
+}
+onBeforeUnmount(cancelClick);
+watch(storageKey, cancelClick);
+function clickCard(id: string) {
+  cancelClick();
+  if (canOpenNode(id) && !props.selectArea) pendingClick = setTimeout(() => pickNode(id), 280);
   else pickNode(id);
+}
+function activateNode(id: string) {
+  pickNode(id);
 }
 const visibleNodes = computed(() => props.projected ? props.nodes : scope.value.nodes);
 const relations = computed(() => props.projected
@@ -249,6 +288,9 @@ function rememberSelection(node?: string, edge?: string) {
   if (props.linkedView) void router.replace({ query: { ...route.query, node, edge } });
 }
 function dismissInspector() {
+  cancelClick();
+  const prior = selectedNode.value;
+  if (prior) nextTick(() => fullscreenRoot.value?.querySelector<HTMLElement>('[data-card="' + CSS.escape(prior) + '"]')?.focus({ preventScroll: true }));
   clearSelection();
   rememberSelection();
 }
@@ -282,6 +324,36 @@ const graph = computed(() => {
   };
 });
 const placed = shallowRef<FlowNode[]>([]);
+const expanded = ref(new Set<string>());
+const expansions = new Map<string, Set<string>>();
+watch(storageKey, (key, previous) => {
+  expansions.set(previous, expanded.value);
+  expanded.value = expansions.get(key) ?? new Set<string>();
+});
+const displayed = computed(() => expandedCards(placed.value, expanded.value));
+function toggleCard(id: string) {
+  if (expanded.value.has(id)) expanded.value.delete(id);
+  else expanded.value.add(id);
+  if (manualZoom) void reveal(id);
+  else nextTick(fitCards);
+}
+async function reveal(id: string) {
+  await nextTick();
+  const el = fullscreenRoot.value?.querySelector<HTMLElement>('[data-card="' + CSS.escape(id) + '"]');
+  const box = el?.closest('.vue-flow')?.getBoundingClientRect();
+  if (!el || !box) return;
+  const r = el.getBoundingClientRect();
+  const { x, y, zoom } = flowViewport.value;
+  const dx = Math.max(0, box.left + 12 - r.left) - Math.max(0, r.right - box.right + 12);
+  const dy = Math.max(0, box.top + 12 - r.top) - Math.max(0, r.bottom - box.bottom + 12);
+  if (dx || dy) void setViewport({ x: x + dx, y: y + dy, zoom });
+}
+watch([selectedNode, selectedEdge, fullscreen], ([id]) => {
+  nextTick(() => requestAnimationFrame(() => {
+    if (!manualZoom) fitCards();
+    else if (id) void reveal(id);
+  }));
+});
 const frameNodes = computed(() => {
   if (props.frameHierarchy) return props.frameHierarchy;
   if (!props.frameTitle) return browseNodes.value.map((node) => {
@@ -297,7 +369,7 @@ const externalNodes = computed(() => props.frameHierarchy
   ? new Set(props.frameHierarchy.filter((node) => node.external).map((node) => node.id))
   : props.frameTitle ? new Set(Object.keys(props.indicators ?? {}).filter((id) => props.indicators?.[id]?.muted))
     : scope.value.outside);
-const frames = computed(() => mapFrames(frameNodes.value, placed.value, externalNodes.value)
+const frames = computed(() => mapFrames(frameNodes.value, displayed.value, externalNodes.value, expanded.value)
   .sort((a, b) => (b.right - b.left) * (b.bottom - b.top) - (a.right - a.left) * (a.bottom - a.top)));
 let drag: {
   pointer: number; start: NodePosition; original: FlowNode[]; members: Set<string>; moved: boolean;
@@ -364,24 +436,41 @@ function endFrameDrag(event: PointerEvent) {
   if (event.type !== 'pointerup' || frameCollision(frameNodes.value, placed.value, externalNodes.value)) placed.value = original;
   else storePositions(placed.value);
 }
+// Vue Flow merges state by ID. A frame must never lend its dimensions or pointer policy to a card.
+const frameKeys = computed(() => {
+  const keys = new Map<string, string>();
+  const occupied = new Set(displayed.value.map(node => node.id));
+  for (const frame of frames.value) {
+    let key = '__frame__' + frame.id;
+    while (occupied.has(key)) key = '_' + key;
+    occupied.add(key);
+    keys.set(frame.id, key);
+  }
+  return keys;
+});
 const canvasNodes = computed(() => [
-  ...placed.value,
+  ...displayed.value,
   ...frames.value.map((frame) => {
     const bounds = frameEndpoint(frame);
-    return { ...bounds, type: 'frame', draggable: false, style: { pointerEvents: 'none' } };
+    return { ...bounds, id: frameKeys.value.get(frame.id)!, type: 'frame', draggable: false, style: { pointerEvents: 'none' } };
   })
 ]);
 const arrange = (nodes: FlowNode[], balanceOverview: boolean) =>
   spaceMapGroups(frameNodes.value, nodes, externalNodes.value, fullLines.value, balanceOverview,
     props.notation ? { x: 120, y: 48 } : undefined);
 const edges = computed(() => {
+  const routed = lines.value.map(line => ({
+    ...line, from: frameKeys.value.get(line.from) ?? line.from, to: frameKeys.value.get(line.to) ?? line.to
+  }));
+  const routeLine = cardRoutes(canvasNodes.value, routed, expanded.value);
   const nodes = new Map(canvasNodes.value.map((node) => [node.id, node]));
-  return lines.value.flatMap((line) => {
+  return routed.flatMap((line) => {
     const a = nodes.get(line.from), b = nodes.get(line.to);
     if (!a || !b) return [];
     const { sourceHandle, targetHandle } = mapLinePorts(a, b);
     const { width, opacity } = mapLinkAppearance(line.level, false);
-    const stroke = `color-mix(in srgb, var(--ui-text) ${opacity * 100}%, transparent)`;
+    const active = selectedNode.value === line.from || selectedNode.value === line.to;
+    const stroke = active ? 'var(--ds-color-accent-text)' : `color-mix(in srgb, var(--ui-text) ${opacity * 100}%, transparent)`;
     const marker = { type: MarkerType.ArrowClosed, color: stroke, width: 8, height: 8, markerUnits: 'userSpaceOnUse' as const };
     const members = line.members.flatMap(item => item.members);
     const summary = props.notation && (members.length > 1 || members.some(member =>
@@ -392,17 +481,17 @@ const edges = computed(() => {
       ? lines.value.length <= 9 || hoveredEdge.value === line.id || selectedEdge.value === line.id ? caption : undefined
       : line.count > 1 ? String(line.count) : undefined;
     return [{
-      id: line.id, source: line.from, target: line.to, sourceHandle, targetHandle, type: 'straight',
+      id: line.id, source: line.from, target: line.to, sourceHandle, targetHandle, type: 'card', data: routeLine(line, mapLinePorts(a, b)),
       markerEnd: marker, ...(line.twoWay ? { markerStart: marker } : {}),
       interactionWidth: props.notation ? 22 : 15,
       ...(props.notation ? { ariaLabel: `${endpointTitle(line.from)} → ${endpointTitle(line.to)}. ${caption}` } : {}),
-      style: { stroke, strokeWidth: width, strokeDasharray: lineStyle === 'dashed' ? '7 5' : lineStyle === 'dotted' ? '2 4' : undefined },
+      style: { stroke, strokeWidth: active ? width + 1.5 : width, strokeDasharray: lineStyle === 'dashed' ? '7 5' : lineStyle === 'dotted' ? '2 4' : undefined },
       ...(label ? { label } : {})
     }];
   });
 });
 function downloadSvg() {
-  const blob = new Blob([mapSvg(placed.value, lines.value, frames.value, standard.value, mode.value === 'dark')], { type: 'image/svg+xml' });
+  const blob = new Blob([mapSvg(displayed.value, lines.value, frames.value, standard.value, mode.value === 'dark', expanded.value)], { type: 'image/svg+xml' });
   const href = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = href;
@@ -449,7 +538,7 @@ watch([graph, resetVersion, storageKey, sharedPositions], async ([value], _, onC
       @enter="enter" @update:depth="depth = $event" />
     <div class="relative z-10 mb-3 flex flex-wrap items-center gap-2">
       <UButton v-if="placed.length" size="xs" variant="ghost" @click="resetLayout">{{ t('mapGraph.reset') }}</UButton>
-      <UButton v-if="placed.length" size="xs" variant="ghost" @click="fitView({ padding: 0.2 })">{{ t('mapGraph.fit') }}</UButton>
+      <UButton v-if="placed.length" size="xs" variant="ghost" @click="fitCards">{{ t('mapGraph.fit') }}</UButton>
       <UPopover v-if="lineTypes.length" :portal="false">
         <UButton size="xs" variant="ghost" icon="i-lucide-list-filter">{{ t('mapGraph.links') }}</UButton>
         <template #content>
@@ -496,16 +585,19 @@ watch([graph, resetVersion, storageKey, sharedPositions], async ([value], _, onC
       <slot name="toolbar" />
       <span v-if="compactStatus" role="status" class="text-xs text-muted">{{ compactStatus }}</span>
     </div>
-    <div class="relative isolate overflow-hidden rounded-lg border border-default"
-      :class="[fullscreen ? 'min-h-0 flex-1' : 'aspect-video min-h-64 w-full max-h-[75vh]', (detail || link) && (notation ? 'md:pr-80' : !projected && '2xl:pr-80')]">
-      <aside v-if="detail || link" class="absolute inset-y-0 right-0 z-20 w-full max-w-xs overflow-auto border-l border-default bg-default p-3" :aria-label="t('mapGraph.inspector')">
+    <div class="relative isolate overflow-hidden rounded-lg border border-default" style="background-image: radial-gradient(var(--ui-border) 0.8px, transparent 0.8px); background-size: 18px 18px"
+      :class="[fullscreen ? 'min-h-0 flex-1' : 'aspect-video min-h-64 w-full max-h-[75vh]', (detail || link) && 'md:pr-80']">
+      <aside v-if="detail || link" class="absolute inset-y-0 right-0 z-20 w-full max-w-xs space-y-3 overflow-auto break-words [overflow-wrap:anywhere] border-l border-default bg-elevated p-5 shadow-sm" :aria-label="t('mapGraph.inspector')">
         <UButton class="float-right" icon="i-lucide-x" :aria-label="t('mapGraph.close')" variant="ghost" @click="dismissInspector" />
         <template v-if="detail">
-          <h3 class="pr-8 font-semibold">{{ detail.title ?? detail.id }}</h3>
-          <p v-if="notation" class="mt-1 text-xs text-muted">{{ nodeStyles.get(detail.kind ?? '')?.title || detail.kind }}<template v-if="indicators[detail.id]?.muted"> · Внешний</template></p>
-          <p class="mt-2 text-sm">{{ detail.summary || t('mapGraph.noSummary') }}</p>
+          <div class="flex items-center gap-3">
+            <UIcon :name="canOpenNode(detail.id) ? 'i-lucide-layers' : displayed.find(n => n.id === detail.id)?.data.icon || 'i-lucide-box'" class="size-8 shrink-0 text-primary" />
+            <UBadge variant="soft">{{ nodeStyles.get(detail.kind ?? '')?.title || displayed.find(n => n.id === detail.id)?.data.kindTitle || detail.kind }}{{ indicators[detail.id]?.muted ? ' · Внешний' : '' }}</UBadge>
+          </div>
+          <h3 class="text-xl font-bold tracking-tight">{{ detail.title ?? detail.id }}</h3>
+          <p v-if="detail.summary" class="text-sm leading-6">{{ detail.summary }}</p>
           <UButton v-if="canOpenNode(detail.id) && detail.id !== open && !selectArea" class="mt-2" @click="openNode(detail.id)">{{ t('mapGraph.open') }}</UButton>
-          <slot name="node-details" :node="detail" />
+          <slot name="node-details" :node="detail" :select="pickNode" />
         </template>
         <template v-else-if="link">
           <h3 class="pr-8 font-semibold">{{ endpointTitle(link.from) }} {{ link.twoWay ? '↔' : '→' }} {{ endpointTitle(link.to) }}</h3>
@@ -524,13 +616,14 @@ watch([graph, resetVersion, storageKey, sharedPositions], async ([value], _, onC
         :id="flowId" :nodes="canvasNodes" :edges="edges" :nodes-connectable="false" :nodes-draggable="true" :elements-selectable="selectArea ?? false"
         :selection-key-code="selectArea ? undefined : false"
         @selection-end="selectArea && emit('selectArea', getSelectedNodes.map(node => node.id))"
-        @node-click="activateNode($event.node.id)" @edge-click="pickEdge($event.edge)"
+        @node-click="clickCard($event.node.id)" @edge-click="pickEdge($event.edge)"
         @edge-mouse-enter="hoveredEdge = $event.edge.id" @edge-mouse-leave="hoveredEdge = ''"
-        @node-double-click="inspectOnClick && canOpenNode($event.node.id) && openNode($event.node.id)"
+
         @pane-click="dismissInspector(); emit('clear')"
         @node-drag-stop="savePosition($event.node)"
         :delete-key-code="null" :min-zoom="0.1" @nodes-initialized="restoreViewport"
-        @viewport-change-end="saveLayout({ ...readLayout(), viewport: $event })"
+        @wheel.capture="manualZoom = true" @click.capture="($event.target as Element).closest('.vue-flow__controls') && (manualZoom = true)"
+        @viewport-change-end="saveLayout({ ...readLayout(), manualZoom, viewport: $event })"
       >
         <template #zoom-pane>
           <div v-for="frame in frames" :key="frame.id" class="nodrag nopan pointer-events-auto absolute -z-10 cursor-grab touch-none overflow-hidden rounded-lg border border-primary/50 px-2 text-xs text-primary active:cursor-grabbing"
@@ -550,6 +643,10 @@ watch([graph, resetVersion, storageKey, sharedPositions], async ([value], _, onC
             </div>
           </div>
         </template>
+        <template #edge-card="edge">
+          <BaseEdge :id="edge.id" :path="edge.data.path" :style="edge.style" :marker-end="edge.markerEnd" :marker-start="edge.markerStart"
+            :label="edge.label" :label-x="edge.data.x" :label-y="edge.data.y" :interaction-width="22" />
+        </template>
         <template #node-frame>
           <Handle id="in" type="target" :position="Position.Left" class="opacity-0" />
           <Handle id="out" type="source" :position="Position.Right" class="opacity-0" />
@@ -557,21 +654,32 @@ watch([graph, resetVersion, storageKey, sharedPositions], async ([value], _, onC
           <Handle id="in-right" type="target" :position="Position.Right" class="opacity-0" />
         </template>
         <template #node-map="{ data, id }">
-          <div class="relative flex h-[84px] w-[240px] flex-col justify-center px-7 text-left"
-            role="button" tabindex="0" :aria-label="data.title"
+          <div class="relative flex h-[84px] w-[240px] flex-col justify-center px-7 text-left" :data-card="id"
+            role="button" tabindex="0" :aria-label="data.title" @dblclick.stop="canOpenNode(id) && !selectArea && openNode(id)"
             :class="{ 'cursor-zoom-in': canOpenNode(id), 'cursor-pointer': !canOpenNode(id), 'pt-5': shapes.get(data.kind) === 'person', 'opacity-60': scope.outside.has(id) || props.indicators?.[id]?.muted }"
-            @keydown.enter.stop.prevent="activateNode(id)" @keydown.space.stop.prevent="activateNode(id)">
+            @keydown.enter.self.stop.prevent="activateNode(id)" @keydown.space.self.stop.prevent="activateNode(id)">
             <svg viewBox="0 0 100 60" preserveAspectRatio="none" aria-hidden="true" class="pointer-events-none absolute inset-0 -z-10 size-full overflow-visible">
-              <path :d="MAP_SHAPES[shapes.get(data.kind) ?? 'rounded']" fill="var(--ui-bg)" :stroke="data.color" stroke-width="2" vector-effect="non-scaling-stroke" />
+              <path :d="MAP_SHAPES[shapes.get(data.kind) ?? 'rounded']" :fill="'color-mix(in srgb, ' + data.color + ' 9%, var(--ui-bg))'" :stroke="data.color" :stroke-width="selectedNode === id ? 4 : 2" vector-effect="non-scaling-stroke" />
             </svg>
-            <div :class="notation ? 'pointer-events-none absolute flex min-w-0 flex-col justify-center overflow-hidden text-center' : ''" :style="notation ? textBox(data.kind) : undefined">
-            <p :class="notation ? 'truncate text-[11px] leading-4 text-muted' : 'flex items-center gap-1 text-xs'" :style="notation ? undefined : { color: data.color }">
-              <UIcon v-if="!notation" :name="data.icon" /> {{ notation || !indicators[id]?.children ? data.kindTitle : t('mapGraph.groupKind') }}
-              <span v-if="notation && indicators[id]?.muted">· Внешний</span>
-              <span v-if="notation && indicators[id]?.expandable"> · ↳ {{ indicators[id]?.children }}</span>
-            </p>
-            <p class="line-clamp-2 break-words font-medium" :class="notation && 'text-sm leading-4'" :title="data.title">{{ data.title }}</p>
-            <p v-if="!notation && indicators[id]?.children !== undefined" class="text-xs text-muted">{{ indicators[id]?.children }} · ↓{{ indicators[id]?.incoming ?? 0 }} ↑{{ indicators[id]?.outgoing ?? 0 }}</p>
+            <div class="pointer-events-none absolute flex min-w-0 items-center gap-2" :style="textBox(data.kind)">
+              <UIcon :name="canOpenNode(id) ? 'i-lucide-layers' : data.icon && data.icon !== 'i-lucide-circle' ? data.icon : 'i-lucide-box'" class="size-7 shrink-0 text-highlighted" />
+              <div class="min-w-0 flex-1">
+                <p class="truncate text-[11px] leading-4 text-muted">{{ notation || !canOpenNode(id) ? data.kindTitle : t('mapGraph.groupKind') }}
+                  <span v-if="indicators[id]?.muted"> · Внешний</span>
+                  <span v-if="indicators[id]?.expandable && indicators[id]?.children"> · ↳ {{ indicators[id]?.children }}</span>
+                </p>
+                <p class="line-clamp-2 break-words text-[15px] font-bold leading-[18px] tracking-tight" :title="data.title">{{ data.title }}</p>
+                <p v-if="!notation && indicators[id]?.children !== undefined" class="text-[11px] text-muted">{{ indicators[id]?.children }} · ↓{{ indicators[id]?.incoming ?? 0 }} ↑{{ indicators[id]?.outgoing ?? 0 }}</p>
+              </div>
+            </div>
+            <button type="button" class="nodrag absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-1 hover:bg-elevated"
+              :aria-expanded="expanded.has(id)" :aria-label="'Описание · ' + data.title" @click.stop="toggleCard(id)" @dblclick.stop>
+              <UIcon :name="expanded.has(id) ? 'i-lucide-chevron-up' : 'i-lucide-chevron-right'" class="block size-5" />
+            </button>
+            <div v-if="expanded.has(id)" class="absolute inset-x-0 top-full flex flex-col justify-between rounded-b-xl border bg-default p-2 text-sm shadow-sm"
+              :style="{ height: CARD_EXTRA + 'px', borderColor: data.color }">
+              <p class="line-clamp-3 break-words">{{ data.summary || t('mapGraph.noSummary') }}</p>
+              <button v-if="canOpenNode(id) && id !== open && !selectArea" type="button" class="nodrag rounded border py-1 font-semibold" @click.stop="openNode(id)" @dblclick.stop>{{ t('mapGraph.open') }}</button>
             </div>
             <Handle id="in" type="target" :position="Position.Left" />
             <Handle id="out" type="source" :position="Position.Right" />

@@ -9,6 +9,7 @@ import { domainEditorGraph, domainGraph } from '~/utils/domain-graph';
  * их сервер берёт из кодовой карты по корню контекста. Компонент только показывает:
  * карту заводит запись `map` с блоком `docdd-domain`.
  */
+function copyPath(path: string) { void navigator.clipboard.writeText(path); }
 const props = defineProps<{ projectId: string }>();
 const { t } = useT();
 const route = useRoute();
@@ -33,7 +34,7 @@ const editorScope = computed(() => {
   return typeof id === 'string' ? domainEditorId(id) : '';
 });
 
-interface DomainView { domain?: DomainState; domainTree?: ContextTree[] }
+interface DomainView { capabilityTitles?: Record<string, string>; domain?: DomainState; domainTree?: ContextTree[] }
 const { data, pending, refresh } = useFetch<DomainView>(() => `/api/projects/${props.projectId}/map?kind=domain`, {
   key: () => `domain-map:${props.projectId}`, server: false, lazy: true
 });
@@ -71,7 +72,7 @@ const KIND_COLOR: Record<string, 'primary' | 'neutral' | 'info'> = { core: 'prim
         :relations="editorGraph.edges" :domain="data?.domain" v-bind="{ initialViewport, initialPositions }" @saved="refresh()" />
     </ClientOnly>
     <LazyStandardMapGraph v-if="graph.nodes.length" v-show="!editing || !canEdit" ref="reader" template="domain" :nodes="graph.nodes" :edges="graph.edges">
-      <template #node-details="{ node: selected }">
+      <template #node-details="{ node: selected, select }">
         <div class="mt-2 space-y-2">
       <UCard v-for="node in subjectNodes.filter((item) => selected.id === 'node:' + item.id)" :key="`subject:${node.id}`">
         <p class="text-xs text-muted">{{ kinds.get(node.kind ?? 'concept') ?? node.kind }}</p>
@@ -82,15 +83,15 @@ const KIND_COLOR: Record<string, 'primary' | 'neutral' | 'info'> = { core: 'prim
         <div class="flex flex-wrap items-start gap-2">
           <UIcon name="i-lucide-boxes" class="mt-0.5 size-5 shrink-0 text-primary" />
           <div class="min-w-0 flex-1">
-            <p class="font-medium">{{ tree.context.title ?? tree.context.id }}</p>
-            <p v-if="tree.context.summary" class="text-xs text-muted">{{ tree.context.summary }}</p>
-            <code v-if="tree.context.root" class="text-xs text-muted">{{ tree.context.root }}</code>
+            <p v-if="selected.id !== 'context:' + tree.context.id" class="font-medium">{{ tree.context.title ?? tree.context.id }}</p>
+            <p v-if="tree.context.summary && selected.id !== 'context:' + tree.context.id" class="text-xs text-muted">{{ tree.context.summary }}</p>
+            <button v-if="tree.context.root" type="button" class="break-all text-left font-mono text-xs underline" title="Скопировать путь" @click="copyPath(tree.context.root)">{{ tree.context.root }} ⧉</button>
           </div>
           <UBadge v-if="tree.context.kind" :color="KIND_COLOR[tree.context.kind] ?? 'neutral'" variant="soft" size="sm">{{ t(`dm.kind.${tree.context.kind}`) }}</UBadge>
         </div>
 
         <div v-if="tree.context.capabilities?.length" class="flex flex-wrap gap-1">
-          <UBadge v-for="cap in tree.context.capabilities" :key="cap" color="neutral" variant="outline" size="sm">{{ cap }}</UBadge>
+          <UBadge v-for="cap in tree.context.capabilities" :key="cap" color="neutral" variant="outline" size="sm">{{ data?.capabilityTitles?.[cap] ?? cap }}</UBadge>
         </div>
 
         <div v-if="tree.context.language?.length">
@@ -98,7 +99,7 @@ const KIND_COLOR: Record<string, 'primary' | 'neutral' | 'info'> = { core: 'prim
           <ul class="text-sm">
             <li v-for="term in tree.context.language" :key="term.term">
               <span class="font-medium">{{ term.term }}</span><span v-if="term.meaning" class="text-muted"> — {{ term.meaning }}</span>
-              <code v-if="term.code" class="ml-1 text-xs">{{ term.code }}</code>
+              <code v-if="term.code" class="ml-2 rounded bg-accented px-1 text-xs">{{ term.code }}</code>
             </li>
           </ul>
         </div>
@@ -128,7 +129,7 @@ const KIND_COLOR: Record<string, 'primary' | 'neutral' | 'info'> = { core: 'prim
                     <details>
                       <summary class="cursor-pointer text-xs">{{ module.id ?? t('dm.noModule') }} <code class="text-muted">{{ module.path }}</code></summary>
                       <ul class="ml-4 text-xs text-muted">
-                        <li v-for="file in module.files" :key="file"><NuxtLink :to="`/projects/${projectId}/file?path=${encodeURIComponent(file)}`" class="hover:underline">{{ file }}</NuxtLink></li>
+                        <li v-for="file in module.files" :key="file"><NuxtLink :to="`/projects/${projectId}/file?path=${encodeURIComponent(file)}`" class="hover:underline">{{ file }}</NuxtLink><button type="button" class="ml-1" title="Скопировать путь" @click="copyPath(file)">⧉</button></li>
                       </ul>
                     </details>
                   </li>
@@ -137,7 +138,7 @@ const KIND_COLOR: Record<string, 'primary' | 'neutral' | 'info'> = { core: 'prim
             </li>
           </ul>
         </details>
-        <p v-else-if="tree.context.root" class="text-xs text-muted">{{ t('dm.noCode') }}</p>
+
       </UCard>
     </div>
 
@@ -152,7 +153,9 @@ const KIND_COLOR: Record<string, 'primary' | 'neutral' | 'info'> = { core: 'prim
       <p class="text-xs font-medium text-muted">{{ t('dm.relations') }}</p>
       <ul>
         <li v-for="relation in relations.filter((item) => [item.from, item.to].some((id) => selected.id === 'context:' + id))" :key="`${relation.from}>${relation.to}:${relation.kind}`">
-          {{ titleOf.get(relation.from) ?? relation.from }} → {{ titleOf.get(relation.to) ?? relation.to }}
+          <button type="button" class="my-1 block w-full rounded-lg bg-elevated p-2 text-left font-semibold" @click="select('context:' + (selected.id === 'context:' + relation.from ? relation.to : relation.from))">
+            {{ titleOf.get(relation.from) ?? relation.from }} → {{ titleOf.get(relation.to) ?? relation.to }}
+          </button>
           <UBadge color="neutral" variant="outline" size="sm">{{ relation.kind }}</UBadge>
           <span v-if="relation.summary" class="text-muted"> {{ relation.summary }}</span>
         </li>
