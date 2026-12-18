@@ -1,6 +1,7 @@
 import { NODE_HEIGHT, NODE_WIDTH, type FlowNode } from './map-flow';
 
 export const CARD_EXTRA = 108;
+export const CARD_GAP = 14;
 
 /** Display-only displacement, preserving the original manual coordinates. */
 export function expandedCards(nodes: FlowNode[], expanded: ReadonlySet<string>) {
@@ -12,7 +13,7 @@ export function expandedCards(nodes: FlowNode[], expanded: ReadonlySet<string>) 
     for (const other of placed) {
       if (Math.abs(other.position.x - node.position.x) >= NODE_WIDTH + 8) continue;
       const bottom = other.position.y + NODE_HEIGHT + (expanded.has(other.id) ? CARD_EXTRA : 0);
-      if (bottom > y - 16) y = bottom + 16;
+      if (bottom > y - CARD_GAP) y = bottom + CARD_GAP;
     }
     placed.push({ ...node, position: { x: node.position.x, y } });
   }
@@ -26,7 +27,7 @@ interface Connection { id: string; from: string; to: string }
 /** Fan connections by neighbour height. Reuse exactly the same paths in SVG. */
 export function cardRoutes(nodes: PointNode[], lines: Connection[], expanded: ReadonlySet<string>) {
   const index = new Map(nodes.map(n => [n.id, n]));
-  const sides = new Map<string, { id: string; y: number }[]>();
+  const sides = new Map<string, { id: string; y: number; extra: number }[]>();
   const offsets = new Map<string, number>();
   for (const line of lines) {
     for (const [id, other] of [[line.from, line.to], [line.to, line.from]] as const) {
@@ -34,13 +35,16 @@ export function cardRoutes(nodes: PointNode[], lines: Connection[], expanded: Re
       if (!a || !b) continue;
       const side = id + (b.position.x >= a.position.x ? ':r' : ':l');
       const list = sides.get(side) ?? [];
-      list.push({ id: JSON.stringify([id, line.id]), y: b.position.y });
+      list.push({ id: JSON.stringify([id, line.id]), y: b.position.y, extra: expanded.has(id) ? CARD_EXTRA : 0 });
       sides.set(side, list);
     }
   }
   for (const list of sides.values()) {
     list.sort((a, b) => a.y - b.y);
-    list.forEach((entry, i) => offsets.set(entry.id, 36 * ((i + 1) / (list.length + 1) - 0.5)));
+    list.forEach(({ id, extra }, i) => {
+      const fraction = (i + 1) / (list.length + 1);
+      offsets.set(id, extra / 2 + (56 + extra) * (fraction - 0.5));
+    });
   }
   return (line: Connection, ports: { x1: number; x2: number; y1: number; y2: number }) => {
     const { x1, x2 } = ports;
@@ -54,10 +58,10 @@ export function cardRoutes(nodes: PointNode[], lines: Connection[], expanded: Re
       n.position.x < Math.max(x1, x2) && n.position.x + NODE_WIDTH > Math.min(x1, x2))
       .map(n => ({ top: n.position.y - 16, bottom: n.position.y + NODE_HEIGHT + (expanded.has(n.id) ? CARD_EXTRA : 0) + 16 }));
     const hit = boxes.some(box => box.top < Math.max(y1, y2) && box.bottom > Math.min(y1, y2));
-    if (!hit && Math.abs(x2 - x1) > 24) return { x, y, path: `M${x1} ${y1} C${x} ${y1} ${x} ${y2} ${x2} ${y2}` };
+    if (!hit && Math.abs(x2 - x1) > 24) return { x, y, y1, y2, path: `M${x1} ${y1} C${x} ${y1} ${x} ${y2} ${x2} ${y2}` };
     const lanes = boxes.flatMap(box => [box.top, box.bottom]).filter(v => !boxes.some(box => v > box.top && v < box.bottom));
     const lane = lanes.sort((a, b) => Math.abs(a - y) - Math.abs(b - y))[0] ?? y;
     const a = x1 + direction * 24, b = x2 - direction * 24;
-    return { x, y: lane, path: `M${x1} ${y1} C${a} ${y1} ${a} ${lane} ${a + direction * 12} ${lane} H${b - direction * 12} C${b} ${lane} ${b} ${y2} ${x2} ${y2}` };
+    return { x, y: lane, y1, y2, path: `M${x1} ${y1} C${a} ${y1} ${a} ${lane} ${a + direction * 12} ${lane} H${b - direction * 12} C${b} ${lane} ${b} ${y2} ${x2} ${y2}` };
   };
 }

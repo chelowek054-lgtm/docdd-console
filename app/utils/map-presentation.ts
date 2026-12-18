@@ -1,4 +1,4 @@
-import { CARD_EXTRA, cardRoutes } from './map-card-layout';
+import { CARD_EXTRA, CARD_GAP as ITEM_GAP, cardRoutes } from './map-card-layout';
 import { NODE_HEIGHT, NODE_WIDTH, type FlowCapability, type FlowNode, type FlowRelation } from './map-flow';
 import { MAP_SHAPES } from './map-shapes';
 import type { MapStandard } from '../../server/lib/map-core';
@@ -51,7 +51,6 @@ export function mapLinkAppearance(level: number | undefined, isFrame: boolean) {
 
 const FRAME_PADDING = 12;
 const FRAME_HEADER = 16;
-const ITEM_GAP = 14;
 
 export function seedGroupedMapLayout(nodes: readonly FlowNode[], hierarchy: readonly FlowCapability[]) {
   const parents = new Map(hierarchy.map((node) => [node.id, node.parent]));
@@ -73,13 +72,19 @@ export function seedGroupedMapLayout(nodes: readonly FlowNode[], hierarchy: read
   });
 }
 
+interface Displacement {
+  fixed: ReadonlySet<string>;
+  expanded?: ReadonlySet<string>;
+}
+
 export function spaceMapGroups(all: FlowCapability[], visible: FlowNode[], external: ReadonlySet<string>,
-  links: readonly { from: string; to: string }[] = [], balanceOverview = true, compactGaps = { x: 32, y: 20 }) {
+  links: readonly { from: string; to: string }[] = [], balanceOverview = true, compactGaps = { x: 32, y: 20 },
+  displacement?: Displacement) {
   const parents = new Map(all.map((node) => [node.id, node.parent]));
   type Block = { nodes: FlowNode[]; left: number; right: number; top: number; bottom: number };
   type Branch = { blocks: Block[]; children: Map<string, Branch> };
   const root: Branch = { blocks: [], children: new Map() };
-  if (!visible.some((node) => !external.has(node.id) && parents.get(node.id))) return visible;
+  if (!displacement && !visible.some((node) => !external.has(node.id) && parents.get(node.id))) return visible;
   for (const node of visible) {
     const path: string[] = [];
     const seen = new Set([node.id]);
@@ -94,7 +99,8 @@ export function spaceMapGroups(all: FlowCapability[], visible: FlowNode[], exter
       branch = child;
     }
     const { x, y } = node.position;
-    branch.blocks.push({ nodes: [node], left: x, right: x + NODE_WIDTH, top: y, bottom: y + NODE_HEIGHT });
+    const extra = displacement?.expanded?.has(node.id) ? CARD_EXTRA : 0;
+    branch.blocks.push({ nodes: [node], left: x, right: x + NODE_WIDTH, top: y, bottom: y + NODE_HEIGHT + extra });
   }
   function move(block: Block, dx: number, dy: number): Block {
     return {
@@ -148,6 +154,40 @@ export function spaceMapGroups(all: FlowCapability[], visible: FlowNode[], exter
       }
       return enclose(placed);
     }
+    if (displacement) {
+      // Resolve siblings from the dragged block outwards. A frame moves as a unit.
+      const fixed = items.filter(block => block.nodes.some(node => displacement.fixed.has(node.id)));
+      const pending = new Set(items.filter(block => !fixed.includes(block)));
+      const settled = [...fixed];
+      for (const obstacle of settled) {
+        for (const block of pending) {
+          if (block.left >= obstacle.right + ITEM_GAP || block.right <= obstacle.left - ITEM_GAP ||
+              block.top >= obstacle.bottom + ITEM_GAP || block.bottom <= obstacle.top - ITEM_GAP) continue;
+          const shifts = [
+            { x: 0, y: obstacle.bottom + ITEM_GAP - block.top },
+            { x: 0, y: obstacle.top - ITEM_GAP - block.bottom },
+            { x: obstacle.right + ITEM_GAP - block.left, y: 0 },
+            { x: obstacle.left - ITEM_GAP - block.right, y: 0 }
+          ];
+          // Extend each ray past already placed obstacles to prevent oscillation in a chain.
+          for (const shift of shifts) {
+            const horizontal = shift.x !== 0;
+            const sign = Math.sign(horizontal ? shift.x : shift.y);
+            const ordered = [...settled].sort((a, b) => sign * (horizontal ? a.left - b.left : a.top - b.top));
+            for (const other of ordered) {
+              if (block.left + shift.x >= other.right + ITEM_GAP || block.right + shift.x <= other.left - ITEM_GAP ||
+                  block.top + shift.y >= other.bottom + ITEM_GAP || block.bottom + shift.y <= other.top - ITEM_GAP) continue;
+              if (horizontal) shift.x = sign > 0 ? other.right + ITEM_GAP - block.left : other.left - ITEM_GAP - block.right;
+              else shift.y = sign > 0 ? other.bottom + ITEM_GAP - block.top : other.top - ITEM_GAP - block.bottom;
+            }
+          }
+          const best = shifts.sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y))[0]!;
+          settled.push(move(block, best.x, best.y));
+          pending.delete(block);
+        }
+      }
+      return enclose([...settled, ...pending]);
+    }
     const base = place([...items]);
     if (!framed && balanceOverview && branch.children.size >= 2 && items.length >= 3) {
       const ratio = 16 / 9;
@@ -196,6 +236,13 @@ export function spaceMapGroups(all: FlowCapability[], visible: FlowNode[], exter
       crossingCount(after) <= crossingCount(before) ? tight : base;
   }
   return pack(root, false).nodes;
+}
+
+export function displaceMapNodes(all: FlowCapability[], nodes: FlowNode[], external: ReadonlySet<string>,
+  fixed: ReadonlySet<string>, expanded?: ReadonlySet<string>) {
+  const resolved = spaceMapGroups(all, nodes, external, [], false, undefined, { fixed, expanded });
+  const byId = new Map(resolved.map(node => [node.id, node]));
+  return nodes.map(node => byId.get(node.id) ?? node);
 }
 
 function crossingCount(lines: ReturnType<typeof mapLinePorts>[]) {

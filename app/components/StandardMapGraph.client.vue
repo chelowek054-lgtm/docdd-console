@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { cardRoutes, expandedCards, CARD_EXTRA } from '~/utils/map-card-layout';
+import { displaceMapNodes } from '~/utils/map-presentation';
 import { Controls } from '@vue-flow/controls';
 import { BaseEdge, Handle, MarkerType, Position, VueFlow, useVueFlow } from '@vue-flow/core';
 import ELK from 'elkjs/lib/elk.bundled.js';
@@ -68,6 +69,16 @@ function toggleFullscreen() {
   }
 }
 function exitOnEscape(event: KeyboardEvent) {
+  if (event.key === 'Escape' && (cardDrag || drag)) {
+    event.preventDefault();
+    cancelCardDrag();
+    if (drag) {
+      placed.value = drag.original;
+      suppressFrameClick = drag.moved;
+      drag = undefined;
+    }
+    return;
+  }
   if (event.key === 'Escape' && (selectedNode.value || link.value)) {
     emit('clear');
     dismissInspector();
@@ -149,23 +160,51 @@ function saveLayout(layout: ReturnType<typeof readLayout>) {
     // The current view still works without browser storage.
   }
 }
-function savePosition(node: { id: string; position: NodePosition }) {
-  const previous = placed.value;
-  const original = previous.find(n => n.id === node.id);
-  const visual = displayed.value.find(n => n.id === node.id);
-  if (original && visual) node = { ...node, position: { x: node.position.x, y: node.position.y - (visual.position.y - original.position.y) } };
-  const next = previous.map((item) => item.id === node.id ? { ...item, position: node.position } : item);
-  storePositions(frameCollision(frameNodes.value, next, externalNodes.value) ? [...previous] : next);
+let movingIds = new Set<string>();
+let cardDrag: { original: FlowNode[]; offsets: Map<string, NodePosition> } | undefined;
+function startCardDrag() {
+  const offsets = new Map<string, NodePosition>();
+  displayed.value.forEach((card, i) => {
+    const base = placed.value[i]!.position;
+    offsets.set(card.id, { x: card.position.x - base.x, y: card.position.y - base.y });
+  });
+  cardDrag = { original: placed.value, offsets };
+}
+function moveCards(nodes: { id: string; position: NodePosition }[], finish = false) {
+  const gesture = cardDrag;
+  if (!gesture) {
+    // Vue Flow can still emit a final position after Escape.
+    if (finish) placed.value = [...placed.value];
+    return;
+  }
+  const targets = new Map(nodes.map(node => [node.id, { ...node.position }]));
+  const next = placed.value.map(item => {
+    const target = targets.get(item.id);
+    const offset = gesture.offsets.get(item.id);
+    if (!target || !offset) return item;
+    return { ...item, position: { x: target.x - offset.x, y: target.y - offset.y } };
+  });
+  movingIds = new Set(targets.keys());
+  placed.value = displaceMapNodes(frameNodes.value, next, externalNodes.value, movingIds);
+  if (finish) {
+    cardDrag = undefined;
+    storePositions(placed.value);
+  }
+}
+function cancelCardDrag() {
+  if (cardDrag) placed.value = cardDrag.original;
+  cardDrag = undefined;
 }
 let manualZoom = false;
 function fitCards() {
   const box = fullscreenRoot.value?.querySelector('.vue-flow')?.getBoundingClientRect();
   if (!box || !displayed.value.length || !box.width || !box.height) return;
-  const cards = displayed.value;
-  const left = Math.min(...cards.map(n => n.position.x), ...frames.value.map(f => f.left));
-  const top = Math.min(...cards.map(n => n.position.y), ...frames.value.map(f => f.top));
-  const right = Math.max(...cards.map(n => n.position.x + 240), ...frames.value.map(f => f.right));
-  const bottom = Math.max(...cards.map(n => n.position.y + 84 + (expanded.value.has(n.id) ? CARD_EXTRA : 0)), ...frames.value.map(f => f.bottom));
+  const cards = targetCards.value;
+  const bounds = mapFrames(frameNodes.value, cards, externalNodes.value, expanded.value);
+  const left = Math.min(...cards.map(n => n.position.x), ...bounds.map(f => f.left));
+  const top = Math.min(...cards.map(n => n.position.y), ...bounds.map(f => f.top));
+  const right = Math.max(...cards.map(n => n.position.x + 240), ...bounds.map(f => f.right));
+  const bottom = Math.max(...cards.map(n => n.position.y + 84 + (expanded.value.has(n.id) ? CARD_EXTRA : 0)), ...bounds.map(f => f.bottom));
   const zoom = Math.max(0.1, Math.min(1.45, (box.width - 44) / (right - left), (box.height - 44) / (bottom - top)));
   manualZoom = false;
   void setViewport({ x: (box.width - (left + right) * zoom) / 2, y: (box.height - (top + bottom) * zoom) / 2, zoom });
@@ -330,7 +369,40 @@ watch(storageKey, (key, previous) => {
   expansions.set(previous, expanded.value);
   expanded.value = expansions.get(key) ?? new Set<string>();
 });
-const displayed = computed(() => expandedCards(placed.value, expanded.value));
+const targetCards = computed(() => {
+  const cards = expandedCards(placed.value, expanded.value);
+  if (!expanded.value.size || !frameNodes.value.some(node => node.parent)) return cards;
+  return displaceMapNodes(frameNodes.value, cards, externalNodes.value, expanded.value, expanded.value);
+});
+const animated = shallowRef<FlowNode[]>();
+const displayed = computed(() => animated.value ?? targetCards.value);
+let motion = 0;
+function stopMotion() {
+  cancelAnimationFrame(motion);
+  animated.value = undefined;
+}
+onBeforeUnmount(stopMotion);
+watch(targetCards, (cards, previous) => {
+  const from = animated.value ?? previous;
+  stopMotion();
+  const fixed = drag?.members ?? movingIds;
+  movingIds = new Set();
+  if (!from.length || cards.length !== from.length || cards.some((n, i) => n.id !== from[i]?.id) ||
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const started = performance.now();
+  const duration = drag || cardDrag ? 80 : 155;
+  function tick(now: number) {
+    const remaining = Math.max(0, 1 - Math.max(0, now - started) / duration) ** 3;
+    if (!remaining) { animated.value = undefined; return; }
+    animated.value = cards.map((node, i) => {
+      if (fixed.has(node.id)) return node;
+      const a = from[i]!.position, b = node.position;
+      return { ...node, position: { x: b.x + (a.x - b.x) * remaining, y: b.y + (a.y - b.y) * remaining } };
+    });
+    motion = requestAnimationFrame(tick);
+  }
+  tick(started + (drag || cardDrag ? 10 : 0));
+});
 function toggleCard(id: string) {
   if (expanded.value.has(id)) expanded.value.delete(id);
   else expanded.value.add(id);
@@ -423,9 +495,10 @@ function moveFrameDrag(event: PointerEvent) {
   if (!drag.moved && Math.hypot(dx, dy) < 4) return;
   drag.moved = true;
   const zoom = flowViewport.value.zoom;
-  placed.value = original.map((node) => members.has(node.id) ? {
+  const next = original.map((node) => members.has(node.id) ? {
     ...node, position: { x: node.position.x + dx / zoom, y: node.position.y + dy / zoom }
   } : node);
+  placed.value = displaceMapNodes(frameNodes.value, next, externalNodes.value, members);
 }
 function endFrameDrag(event: PointerEvent) {
   if (!drag || event.pointerId !== drag.pointer) return;
@@ -490,6 +563,22 @@ const edges = computed(() => {
     }];
   });
 });
+const visiblePorts = computed(() => {
+  const result = new Map<string, { top: number; left: boolean }[]>();
+  const positions = new Map(displayed.value.map(node => [node.id, node.position.y]));
+  function add(id: string, y: number, left: boolean) {
+    const origin = positions.get(id);
+    if (origin === undefined) return;
+    const ports = result.get(id) ?? [];
+    ports.push({ top: y - origin, left });
+    result.set(id, ports);
+  }
+  for (const edge of edges.value) {
+    add(edge.source, edge.data.y1, edge.sourceHandle === 'out-left');
+    add(edge.target, edge.data.y2, edge.targetHandle === 'in');
+  }
+  return result;
+});
 function downloadSvg() {
   const blob = new Blob([mapSvg(displayed.value, lines.value, frames.value, standard.value, mode.value === 'dark', expanded.value)], { type: 'image/svg+xml' });
   const href = URL.createObjectURL(blob);
@@ -511,10 +600,17 @@ watch([graph, resetVersion, storageKey, sharedPositions], async ([value], _, onC
   onCleanup(() => { current = false; });
   const nodes = props.frameHierarchy && value.nodes.length > 150
     ? seedGroupedMapLayout(value.nodes, frameNodes.value)
-    : await layoutWithElk(elk, value.nodes, value.edges, props.notation ? 132 : 90);
+    : await layoutWithElk(elk, value.nodes, value.edges, props.notation ? 132 : 54);
+  // Domain dependencies point to suppliers. Show suppliers on the left without reversing edges.
+  if (props.template === 'domain' && !props.notation && nodes.length) {
+    const right = Math.max(...nodes.map(node => node.position.x));
+    for (const node of nodes) node.position.x = right - node.position.x;
+  }
   const { positions, exact, automatic } = readLayout();
   if (current) {
     drag = undefined;
+    cardDrag = undefined;
+    stopMotion();
     const saved = positions ?? (automatic ? undefined : sharedPositions.value);
     if (saved && (exact || !positions)) {
       placed.value = restoreMapPositions(arrange(nodes, true), saved, frameNodes.value, externalNodes.value);
@@ -620,7 +716,8 @@ watch([graph, resetVersion, storageKey, sharedPositions], async ([value], _, onC
         @edge-mouse-enter="hoveredEdge = $event.edge.id" @edge-mouse-leave="hoveredEdge = ''"
 
         @pane-click="dismissInspector(); emit('clear')"
-        @node-drag-stop="savePosition($event.node)"
+        @node-drag-start="startCardDrag" @node-drag="moveCards($event.nodes)"
+        @node-drag-stop="moveCards($event.nodes, true)" @pointercancel.capture="cancelCardDrag"
         :delete-key-code="null" :min-zoom="0.1" @nodes-initialized="restoreViewport"
         @wheel.capture="manualZoom = true" @click.capture="($event.target as Element).closest('.vue-flow__controls') && (manualZoom = true)"
         @viewport-change-end="saveLayout({ ...readLayout(), manualZoom, viewport: $event })"
@@ -658,7 +755,8 @@ watch([graph, resetVersion, storageKey, sharedPositions], async ([value], _, onC
             role="button" tabindex="0" :aria-label="data.title" @dblclick.stop="canOpenNode(id) && !selectArea && openNode(id)"
             :class="{ 'cursor-zoom-in': canOpenNode(id), 'cursor-pointer': !canOpenNode(id), 'pt-5': shapes.get(data.kind) === 'person', 'opacity-60': scope.outside.has(id) || props.indicators?.[id]?.muted }"
             @keydown.enter.self.stop.prevent="activateNode(id)" @keydown.space.self.stop.prevent="activateNode(id)">
-            <svg viewBox="0 0 100 60" preserveAspectRatio="none" aria-hidden="true" class="pointer-events-none absolute inset-0 -z-10 size-full overflow-visible">
+            <svg viewBox="0 0 100 60" preserveAspectRatio="none" aria-hidden="true" class="pointer-events-none absolute inset-0 -z-10 size-full overflow-visible"
+              :style="expanded.has(id) && (shapes.get(data.kind) ?? 'rounded') === 'rounded' ? { height: (84 + CARD_EXTRA) + 'px' } : undefined">
               <path :d="MAP_SHAPES[shapes.get(data.kind) ?? 'rounded']" :fill="'color-mix(in srgb, ' + data.color + ' 9%, var(--ui-bg))'" :stroke="data.color" :stroke-width="selectedNode === id ? 4 : 2" vector-effect="non-scaling-stroke" />
             </svg>
             <div class="pointer-events-none absolute flex min-w-0 items-center gap-2" :style="textBox(data.kind)">
@@ -676,15 +774,19 @@ watch([graph, resetVersion, storageKey, sharedPositions], async ([value], _, onC
               :aria-expanded="expanded.has(id)" :aria-label="'Описание · ' + data.title" @click.stop="toggleCard(id)" @dblclick.stop>
               <UIcon :name="expanded.has(id) ? 'i-lucide-chevron-up' : 'i-lucide-chevron-right'" class="block size-5" />
             </button>
-            <div v-if="expanded.has(id)" class="absolute inset-x-0 top-full flex flex-col justify-between rounded-b-xl border bg-default p-2 text-sm shadow-sm"
-              :style="{ height: CARD_EXTRA + 'px', borderColor: data.color }">
+            <div v-if="expanded.has(id)" class="absolute inset-x-0 top-full flex flex-col justify-between rounded-b-xl p-2 text-sm"
+              :class="(shapes.get(data.kind) ?? 'rounded') === 'rounded' ? 'mx-2 border-t border-default' : 'border bg-default'"
+              :style="{ height: CARD_EXTRA + 'px' }">
               <p class="line-clamp-3 break-words">{{ data.summary || t('mapGraph.noSummary') }}</p>
               <button v-if="canOpenNode(id) && id !== open && !selectArea" type="button" class="nodrag rounded border py-1 font-semibold" @click.stop="openNode(id)" @dblclick.stop>{{ t('mapGraph.open') }}</button>
             </div>
-            <Handle id="in" type="target" :position="Position.Left" />
-            <Handle id="out" type="source" :position="Position.Right" />
-            <Handle id="out-left" type="source" :position="Position.Left" />
-            <Handle id="in-right" type="target" :position="Position.Right" />
+            <span v-for="(port, i) of visiblePorts.get(id)" :key="i" aria-hidden="true"
+              class="pointer-events-none absolute size-2 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 bg-default"
+              :style="{ top: port.top + 'px', left: port.left ? '0%' : '100%', borderColor: data.color }" />
+            <Handle id="in" type="target" :position="Position.Left" class="opacity-0" />
+            <Handle id="out" type="source" :position="Position.Right" class="opacity-0" />
+            <Handle id="out-left" type="source" :position="Position.Left" class="opacity-0" />
+            <Handle id="in-right" type="target" :position="Position.Right" class="opacity-0" />
           </div>
         </template>
         <Controls :show-interactive="false" />

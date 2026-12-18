@@ -1,10 +1,29 @@
 import { expect, it } from 'vitest';
 import { expandedCards, cardRoutes } from '../app/utils/map-card-layout';
 import { flowNode } from '../app/utils/map-flow';
+import { displaceMapNodes, frameCollision } from '../app/utils/map-presentation';
 import { standardFor } from '../server/lib/map-core';
 
 const card = (id: string, x: number, y: number) => ({
   ...flowNode({ id }, standardFor('domain')!.standard, 'light'), position: { x, y }
+});
+
+it('pushes a chain without moving the dragged card or distant neighbours', () => {
+  const nodes = [card('a', 0, 0), card('b', 0, 72), card('c', 0, 174), card('d', 400, 56)];
+  const result = displaceMapNodes([], nodes, new Set(), new Set(['a']));
+  expect(result.map(n => n.position.y)).toEqual([0, 98, 196, 56]);
+  expect(nodes[1]?.position.y).toBe(72);
+  expect(expandedCards(result, new Set(['d']))).toEqual(result);
+  expect(displaceMapNodes([], result, new Set(), new Set(['a']))).toEqual(result);
+});
+
+it('moves nested neighbours together and keeps outsiders outside the frame', () => {
+  const hierarchy = [{ id: 'a' }, { id: 'outer' }, { id: 'g', parent: 'outer' },
+    { id: 'b', parent: 'g' }, { id: 'c', parent: 'g' }];
+  const result = displaceMapNodes(hierarchy, [card('a', 0, 0), card('b', 0, 70), card('c', 0, 180)],
+    new Set(), new Set(['a']));
+  expect(frameCollision(hierarchy, result, new Set())).toBe(false);
+  expect(result[2]!.position.y - result[1]!.position.y).toBe(110);
 });
 
 it('moves only obstructed neighbours and preserves manual coordinates', () => {
