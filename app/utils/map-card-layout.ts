@@ -23,6 +23,7 @@ export function expandedCards(nodes: FlowNode[], expanded: ReadonlySet<string>) 
 
 interface PointNode {
   id: string;
+  data?: { kind: string };
   position: { x: number; y: number };
   width?: number;
   height?: number;
@@ -116,8 +117,11 @@ export function cardRoutes(
   nodes: PointNode[],
   lines: Connection[],
   expanded: ReadonlySet<string>,
-  previous = new Map<string, string>()
+  previous = new Map<string, string>(),
+  preview = false,
+  shapes?: ReadonlyMap<string, string>
 ) {
+  const packages = new Set(nodes.filter(n => n.data && shapes?.get(n.data.kind) === 'package').map(n => n.id));
   const boxes = nodes.map((n) => box(n, expanded));
   const index = new Map(boxes.map((n) => [n.id, n]));
   const used: [Point, Point][] = [];
@@ -127,7 +131,23 @@ export function cardRoutes(
   function choose(line: Connection, fan: boolean) {
     const a = index.get(line.from)!,
       b = index.get(line.to)!;
-    const obstacles = boxes.filter(
+    // A membership edge travels inside its own frame. Use the nearest
+    // unobstructed boundary instead of treating the parent as an obstacle.
+    const frame = a.frame ? a : b.frame ? b : undefined;
+    const child = frame === a ? b : a;
+    if (frame && Math.abs(child.x-frame.x) + child.w/2 <= frame.w/2 &&
+        Math.abs(child.y-frame.y) + child.h/2 <= frame.h/2) {
+      const options = [0, 1, 2, 3].map(side => {
+        const inner = port(child, side, offsets.get(key(child.id, side, line.id)) ?? 0);
+        const outer = port(frame, side, side < 2 ? inner.y-frame.y : inner.x-frame.x);
+        const points = frame === a ? [outer,inner] : [inner,outer];
+        const blocked = boxes.some(n => n !== child && !n.frame && hits(inner, outer, n, 4));
+        const score = dist(inner,outer) + (blocked ? 1e6 : 0) + (side === 3 ? 24 : 0);
+        return { i:side, j:side, points, blocked, score, path:'M'+xy(points[0]!)+' L'+xy(points[1]!) };
+      });
+      return options.sort((x,y) => x.score-y.score)[0]!;
+    }
+    const obstacles = preview ? [] : boxes.filter(
       (n) =>
         n !== a &&
         n !== b &&
@@ -150,7 +170,7 @@ export function cardRoutes(
         score += dist(p, q);
         if (hits(p, q, a, -0.1) || hits(p, q, b, -0.1)) return;
         if (!blocked && obstacles.some((n) => hits(p, q, n, 7))) blocked = true;
-        if (used.length < 1600) for (const [u, v] of used) score += interference(p, q, u, v);
+        if (!preview && lines.length <= 48) for (const [u, v] of used) score += interference(p, q, u, v);
       }
       candidates.push({ score: score + (blocked ? 1e6 : 0), points, path, i, j, blocked });
     }
@@ -161,8 +181,9 @@ export function cardRoutes(
       const u = advance(p, i, length(i)),
         v = advance(q, j, length(j));
       const points = [p];
-      for (let k = 1; k <= 10; k++) {
-        const t = k / 10;
+      const steps = preview ? 2 : 10;
+      for (let k = 1; k <= steps; k++) {
+        const t = k / steps;
         points.push(mix(mix(mix(p, u, t), mix(u, v, t), t), mix(mix(u, v, t), mix(v, q, t), t), t));
       }
       consider(i, j, points, 'M' + xy(p) + ' C' + xy(u) + ' ' + xy(v) + ' ' + xy(q), penalty);
@@ -172,7 +193,7 @@ export function cardRoutes(
     if (Math.abs(dx) > a.w / 2 + 6 && Math.abs(dy) > b.h / 2 + 6) curve(horizontal, vertical ^ 1, dy > 0 ? 24 : 0);
     if (Math.abs(dy) > a.h / 2 + 6 && Math.abs(dx) > b.w / 2 + 6) curve(vertical, horizontal ^ 1, dy > 0 ? 0 : 24);
 
-    if (!candidates.some((c) => !c.blocked && c.score < dist(a, b) + 40)) {
+    if (!preview && !candidates.some((c) => !c.blocked && (lines.length > 48 || c.score < dist(a, b) + 40))) {
       for (const i of [horizontal, vertical]) {
         const p = get(a, i),
           q = get(b, i ^ 1);
@@ -285,8 +306,17 @@ export function cardRoutes(
     const p = points[0]!,
       q = points[points.length - 1]!;
     for (let k = 1; k < points.length; k++) used.push([points[k - 1]!, points[k]!]);
-    const mid = points.length === 4 ? mix(points[1]!, points[2]!, 0.5) : points[Math.floor(points.length / 2)]!;
-    return { x1: p.x, y1: p.y, x2: q.x, y2: q.y, x: mid.x, y: mid.y, path, blocked };
+    const mid = points.length === 2 ? mix(p,q,0.5) :
+      points.length === 4 ? mix(points[1]!, points[2]!, 0.5) : points[Math.floor(points.length / 2)]!;
+    // The top of a package drops from the tab to the lid (MAP_SHAPES.package).
+    function lid(id: string, side: number, point: Point) {
+      if (side !== 3 || !packages.has(id)) return point;
+      const x = (point.x - index.get(id)!.x) / NODE_WIDTH + 0.5;
+      return { x: point.x, y: point.y + NODE_HEIGHT * Math.min(1, Math.max(0, (x - 0.39) / 0.06)) / 6 };
+    }
+    const start = lid(line.from,i,p), end = lid(line.to,j,q);
+    const connected = (start === p ? path : 'M'+xy(start)+' L'+path.slice(1)) + (end === q ? '' : ' L'+xy(end));
+    return { x1: start.x, y1: start.y, x2: end.x, y2: end.y, x: mid.x, y: mid.y, path: connected, blocked };
   }
   for (const line of valid) routes.set(line.id, finish(line));
   return (line: Connection, _ports?: unknown) => routes.get(line.id)!;

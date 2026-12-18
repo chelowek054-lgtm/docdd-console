@@ -371,36 +371,9 @@ const allLayers = computed(() => {
 const LARGE_CODEMAP = 150;
 const isLargeCodemap = computed(() => (scopeCodemap.value?.modules.length ?? 0) > LARGE_CODEMAP);
 
-/** Самый маленький по числу модулей слой — с него начинают знакомство с крупной базой. */
-const smallestLayer = computed(() => {
-  const sizes = new Map<string, number>();
-  for (const item of scopeCodemap.value?.modules ?? []) {
-    const layer = layerOf(item);
-    sizes.set(layer, (sizes.get(layer) ?? 0) + 1);
-  }
-  return [...allLayers.value].sort((a, b) => (sizes.get(a) ?? 0) - (sizes.get(b) ?? 0))[0] ?? null;
-});
-
-/**
- * Чипы, скрытые явным кликом человека. Пусто — значит человек ещё не решал
- * сам: тогда решает `hiddenLayers` (ниже) — производное, не хранимое
- * состояние, чтобы отрисовка на сервере и на клиенте при гидратации совпала
- * до последнего байта (ref, наполненный сайд-эффектом в watch, до первой
- * отрисовки на клиенте успевал разойтись с тем, что уже отдал сервер).
- */
+// One level is already bounded. Only an explicit user filter may hide layers.
 const chosenHiddenLayers = ref<Set<string> | null>(null);
-
-/**
- * Слои кодовой базы — чипы над диаграммой. Клик изолирует: остаётся виден
- * только этот слой, повторный клик по нему же возвращает все. На крупной
- * базе детальный вид может начать с самого маленького слоя. Обзор групп
- * сворачивает все слои, чтобы показать границы всей кодовой базы.
- */
-const hiddenLayers = computed(() => {
-  if (chosenHiddenLayers.value) return chosenHiddenLayers.value;
-  if (route.query.view !== 'all' || !isLargeCodemap.value || !smallestLayer.value || groupFoldsChildren()) return new Set<string>();
-  return new Set(allLayers.value.filter((layer) => layer !== smallestLayer.value));
-});
+const hiddenLayers = computed(() => chosenHiddenLayers.value ?? new Set<string>());
 function toggleLayer(layer: string) {
   const isolated = hiddenLayers.value.size === allLayers.value.length - 1 && !hiddenLayers.value.has(layer);
   chosenHiddenLayers.value = isolated ? new Set() : new Set(allLayers.value.filter((item) => item !== layer));
@@ -812,15 +785,11 @@ function onEdgeClick(edge: MermaidEdge) {
 
 /** Глубина из адреса: уровень от корня (0 — верхние группы) и раскрытая на месте группа. */
 function depthParams(treeIds: ReadonlySet<string>, group = ''): { level: number; open: string | null } | null {
-  const wanted = String(route.query['depth'] ?? '');
   const rawOpen = String(route.query['open'] ?? '');
   const explicitOpen = treeIds.has(rawOpen) ? rawOpen : null;
-  const relative = !!wanted && !explicitOpen && treeIds.has(group);
-  const open = explicitOpen ?? (relative ? group : null);
-  const level = wanted === 'all' ? 99 : /^[1-9]\d*$/.test(wanted) ? Number(wanted) - (relative ? 0 : 1) : null;
-  if (level === null && open === null) return null;
-  // Внутри раскрытой группы уровень считается вниз от неё: меньше одного смысла нет.
-  return { level: open ? Math.max(level ?? 1, 1) : level ?? 0, open };
+  // Legacy depth/all links keep their group but cannot expand the whole tree.
+  const open = explicitOpen ?? (treeIds.has(group) ? group : null);
+  return open ? { level: 1, open } : null;
 }
 
 // --- глубина карт (ADR-0027, T-0095) ---
@@ -828,7 +797,7 @@ function depthParams(treeIds: ReadonlySet<string>, group = ''): { level: number;
 // Без вложенности или без ?depth=/?open= все три computed дают null, и экран
 // рисует прежние диаграммы (`?? ` в `views`).
 // eslint-disable-next-line import/first
-import { ancestors, visibleAt, type Edge as HierarchyEdge, type TreeNode } from '~~/server/lib/hierarchy';
+import { visibleAt, type Edge as HierarchyEdge, type TreeNode } from '~~/server/lib/hierarchy';
 // Отдельной строкой: строка импорта групп выше — свидетельство карт M-0080…M-0082.
 import { groupBoundary } from '~~/server/lib/groups';
 // eslint-disable-next-line import/first
@@ -1000,9 +969,7 @@ const codemapDepth = computed<DepthOutput | null>(() => {
   if (!tree) return null;
   if (!tree.nodes.length) return null;
   const groupIds = new Set(tree.nodes.map((node) => node.id));
-  const defaultScope = route.query.view === 'all' ? null : { level: openGroupId.value ? 1 : 0, open: openGroupId.value || null };
-  const params = depthParams(groupIds, openGroupId.value) ?? defaultScope;
-  if (!params) return null;
+  const params = depthParams(groupIds, openGroupId.value) ?? { level: 0, open: null };
   const modules = new Set(base.modules.map((item) => item.id));
   for (const edge of base.imports) { modules.add(edge.from); modules.add(edge.to); }
   const treeNodes = [
@@ -1010,7 +977,24 @@ const codemapDepth = computed<DepthOutput | null>(() => {
     ...[...new Set([...value.codemap.modules.map((node) => node.id), ...value.codemap.imports.flatMap(({ from, to }) => [from, to])])]
       .filter((id) => !groupIds.has(id)).map((id) => ({ id, parent: tree.groupOf(id) }))
   ];
-  const visible = (id: string) => visibleAt(id, treeNodes, params.open, params.level);
+  const parents = new Map(treeNodes.map(n => [n.id, n.parent]));
+  const representatives = new Map<string,string>();
+  const branch = new Set<string>();
+  for (let id = params.open; id && !branch.has(id); id = parents.get(id) ?? null) branch.add(id);
+  const visible = (id: string) => {
+    let node = id;
+    const path = new Set<string>();
+    while (!path.has(node)) {
+      const cached = representatives.get(node);
+      if (cached) { node = cached; break; }
+      path.add(node);
+      const parent = parents.get(node);
+      if (!parent || branch.has(parent)) break;
+      node = parent;
+    }
+    for (const part of path) representatives.set(part, node);
+    return node;
+  };
   const sizes = new Map<string, number>();
   for (const id of modules) sizes.set(visible(id), (sizes.get(visible(id)) ?? 0) + 1);
   const titles = new Map(tree.nodes.map((node) => [node.id, node]));
@@ -1018,6 +1002,7 @@ const codemapDepth = computed<DepthOutput | null>(() => {
   const folded = new Map<string, { from: string; to: string; count: number; evidence: MermaidEdge['evidence'] }>();
   const inside = underFn(params.open, treeNodes);
   for (const edge of value.codemap.imports) {
+    if (params.open && !inside(edge.from) && !inside(edge.to)) continue;
     if (!(modules.has(edge.from) && modules.has(edge.to)) &&
         !(params.open && (modules.has(edge.from) && !inside(edge.to) || modules.has(edge.to) && !inside(edge.from)))) continue;
     const from = visible(edge.from);
@@ -1090,8 +1075,7 @@ const dataflowDepth = computed<DepthOutput | null>(() => {
 const functionalDepth = computed<DepthOutput | null>(() => {
   const { capabilities: all, relations: allRelations } = functionalEffective.value;
   if (all.length <= 13 && !all.some((item) => item.parent)) return null;
-  const params = depthParams(new Set(all.map((item) => item.id)), capGroupId.value) ?? (route.query.capview === 'all' ? null : { level: capGroupId.value ? 1 : 0, open: capGroupId.value || null });
-  if (!params) return null;
+  const params = depthParams(new Set(all.map((item) => item.id)), String(route.query.capgroup ?? '')) ?? { level: 0, open: null };
   const views = capabilityViews(all, allRelations, coverage.value);
   const plan = planPredicate(all, { priority: planPriority.value, horizon: planHorizon.value });
   const filter = statusFilter.value;
@@ -1107,7 +1091,7 @@ const functionalDepth = computed<DepthOutput | null>(() => {
   if (kept.length === 0) return { text: '', details: {}, paths: {}, nodes: {}, edges: [], neighbors: {} };
   const hidden = new Set(hiddenKinds.value);
   const relations = allRelations.filter((relation) => !hidden.has(relation.type));
-  const explicit = typeof route.query.open === 'string' ? route.query.open : params.open;
+  const explicit = String(route.query.open ?? route.query.capgroup ?? params.open ?? '');
   const open = explicit && kept.some((item) => item.id === explicit) ? explicit : null;
   const overview = overviewAt(kept, relations, open, open ? Math.max(1, params.level) : params.level);
   const treeNodes = kept.map((item) => ({ id: item.id, parent: item.parent }));
@@ -1226,19 +1210,7 @@ function codemapTree(): ReturnType<typeof groupTree> | null {
   }
   return tree;
 }
-/** Лежит ли модуль под группой на любой глубине. */
-function underGroup(moduleId: string, groupId: string): boolean {
-  const tree = codemapTree();
-  if (!tree) return false;
-  const nodes = tree.nodes.map((node) => ({ id: node.id, parent: node.parent }));
-  const own = tree.groupOf(moduleId);
-  return own === groupId || ancestors(own, nodes).includes(groupId);
-}
 
-/** Открытая группа рисуется своими подгруппами, а не модулями: слои тогда прятать незачем. */
-function groupFoldsChildren(): boolean {
-  return codemapMode.value === 'group' && !!codemapTree()?.nodes.some((node) => node.parent === openGroupId.value);
-}
 /** В адресе — вложенная объявленная группа (у верхней свой путь через `grouping`). */
 function nestedGroupAsked(): boolean {
   const asked = String(route.query['group'] ?? '');
@@ -1249,7 +1221,9 @@ const isTreeGroup = (id: string) => !!codemapTree()?.nodes.some((node) => node.i
 function nestedScope<M extends { id: string }, I extends { from: string; to: string }>(
   codemap: { modules: M[]; imports: I[] }, groupId: string
 ): { modules: M[]; imports: I[] } {
-  const inside = new Set(codemap.modules.filter((item) => underGroup(item.id, groupId)).map((item) => item.id));
+  const tree = codemapTree();
+  const belongs = underFn(groupId, tree?.nodes ?? []);
+  const inside = new Set(codemap.modules.filter((item) => tree && belongs(tree.groupOf(item.id))).map((item) => item.id));
   return {
     modules: codemap.modules.filter((item) => inside.has(item.id)),
     imports: codemap.imports.filter((edge) => inside.has(edge.from) && inside.has(edge.to))
@@ -1941,7 +1915,7 @@ watch(views, (list) => {
                     @select="onNodeClick" @open="onNodeDblClick"
                     @clear="onBackgroundClick" @relation="onEdgeClick"
                   >
-                    <template #navigation><MapDepthBar standard kind="functional" :capabilities="functionalEffective.capabilities" /></template>
+                    <template #navigation><MapDepthBar standard kind="functional" :tree="boundedMapLevels(functionalEffective.capabilities, (id, title, parent) => ({ id, title, parent }))" /></template>
                   </ProjectedMapGraph>
                 </template>
               </template>
@@ -1976,7 +1950,7 @@ watch(views, (list) => {
                     @clear="onBackgroundClick" @relation="onEdgeClick"
                   >
                     <template v-if="shown === 'codemap'" #navigation>
-                      <MapDepthBar standard kind="codemap" :modules="map.codemap.modules" :imports="map.codemap.imports" :groups="map.codemap.groups" />
+                      <MapDepthBar standard kind="codemap" :tree="codemapTree()?.nodes ?? []" />
                     </template>
                   </ProjectedMapGraph>
             </template>

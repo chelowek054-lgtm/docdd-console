@@ -137,8 +137,8 @@ updated: 2026-10-24
         "to": "server/lib/hierarchy.ts",
         "evidence": {
           "path": "app/pages/projects/[id]/maps.vue",
-          "line": 831,
-          "fragment": "import { ancestors, visibleAt, type Edge as HierarchyEdge, t"
+          "line": 800,
+          "fragment": "import { visibleAt, type Edge as HierarchyEdge, t"
         }
       },
       {
@@ -146,7 +146,7 @@ updated: 2026-10-24
         "to": "server/lib/custom-maps.ts",
         "evidence": {
           "path": "app/pages/projects/[id]/maps.vue",
-          "line": 1270,
+          "line": 1244,
           "fragment": "import type { CustomMapView as CustomMapContent } from '~~/s"
         }
       },
@@ -155,7 +155,7 @@ updated: 2026-10-24
         "to": "server/lib/types.ts",
         "evidence": {
           "path": "app/pages/projects/[id]/maps.vue",
-          "line": 1271,
+          "line": 1245,
           "fragment": "import type { CustomMapDefinition } from '~~/server/lib/type"
         }
       },

@@ -513,7 +513,8 @@ export function mapSvg(nodes: FlowNode[], lines: VisibleLine<unknown>[], frames:
   const width = Math.max(0, ...boxes.map((box) => box.right)) - left + 24;
   const height = Math.max(0, ...boxes.map((box) => box.bottom)) - top + 24;
   const outlines = frames.map((f) => `<rect x="${f.left}" y="${f.top}" width="${f.right-f.left}" height="${f.bottom-f.top}" rx="8" fill="none" stroke="${foreground}" opacity=".5"/><text x="${f.left+8}" y="${f.top+16}">${xml(f.title)}</text>`);
-  const routeLine = cardRoutes([...byId.values()], lines, expanded);
+  const routeLine = cardRoutes([...byId.values()], lines, expanded, new Map(), false,
+    new Map(standard.nodeKinds.map(kind => [kind.id, kind.shape])));
   const connections = lines.flatMap((line) => {
     const a = byId.get(line.from), b = byId.get(line.to);
     if (!a || !b) return [];

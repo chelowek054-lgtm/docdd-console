@@ -30,6 +30,16 @@ it('separates the six connections in a manually staggered domain overview', () =
   expect(routes[5]!.path).toContain(' C');
 });
 
+it('ends a membership line on the closest clear frame boundary, including during drag', () => {
+  const frame = { id: 'group', position: { x: 0, y: 0 }, width: 580, height: 150 };
+  const nodes = [frame, card('left', 12, 30), card('right', 328, 30)];
+  const link = { id: 'member', from: 'group', to: 'left' };
+  for (const preview of [true, false]) {
+    const route = cardRoutes(nodes, [link], new Set(), new Map(), preview)(link);
+    expect(route).toMatchObject({ x1: 0, x2: 12, y1: 72, y2: 72, blocked: false });
+  }
+});
+
 it('pushes a chain without moving the dragged card or distant neighbours', () => {
   const nodes = [card('a', 0, 0), card('b', 0, 72), card('c', 0, 174), card('d', 400, 56)];
   const result = displaceMapNodes([], nodes, new Set(), new Set(['a']));
