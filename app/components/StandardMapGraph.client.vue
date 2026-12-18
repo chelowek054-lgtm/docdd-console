@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { cardRoutes, expandedCards, CARD_EXTRA } from '~/utils/map-card-layout';
+import { cardRoutes, expandedCards, freeMapPassage, CARD_EXTRA } from '~/utils/map-card-layout';
 import { displaceMapNodes } from '~/utils/map-presentation';
 import { Controls } from '@vue-flow/controls';
 import { BaseEdge, Handle, MarkerType, Position, VueFlow, useVueFlow } from '@vue-flow/core';
@@ -188,7 +188,7 @@ function moveCards(nodes: { id: string; position: NodePosition }[], finish = fal
   placed.value = displaceMapNodes(frameNodes.value, next, externalNodes.value, movingIds);
   if (finish) {
     cardDrag = undefined;
-    storePositions(placed.value);
+    storePositions(clearPassage(movingIds));
   }
 }
 function cancelCardDrag() {
@@ -502,12 +502,21 @@ function moveFrameDrag(event: PointerEvent) {
 }
 function endFrameDrag(event: PointerEvent) {
   if (!drag || event.pointerId !== drag.pointer) return;
-  const { original, moved } = drag;
+  const { original, moved, members } = drag;
   drag = undefined;
   suppressFrameClick = moved;
   if (!moved) return;
   if (event.type !== 'pointerup' || frameCollision(frameNodes.value, placed.value, externalNodes.value)) placed.value = original;
-  else storePositions(placed.value);
+  else storePositions(clearPassage(members));
+}
+function clearPassage(fixed: ReadonlySet<string>) {
+  const bounds = mapFrames(frameNodes.value, placed.value, externalNodes.value);
+  return freeMapPassage(placed.value, lines.value, fixed, bounds.map(frameEndpoint), next =>
+    !frameCollision(frameNodes.value, next, externalNodes.value) &&
+    mapFrames(frameNodes.value, next, externalNodes.value).every((f,i) => {
+      const old = bounds[i];
+      return old && f.left === old.left && f.right === old.right && f.top === old.top && f.bottom === old.bottom;
+    }));
 }
 // Vue Flow merges state by ID. A frame must never lend its dimensions or pointer policy to a card.
 const frameKeys = computed(() => {
@@ -531,11 +540,13 @@ const canvasNodes = computed(() => [
 const arrange = (nodes: FlowNode[], balanceOverview: boolean) =>
   spaceMapGroups(frameNodes.value, nodes, externalNodes.value, fullLines.value, balanceOverview,
     props.notation ? { x: 120, y: 48 } : undefined);
+const priorSides = new Map<string,string>();
+watch(storageKey, () => priorSides.clear());
 const edges = computed(() => {
   const routed = lines.value.map(line => ({
     ...line, from: frameKeys.value.get(line.from) ?? line.from, to: frameKeys.value.get(line.to) ?? line.to
   }));
-  const routeLine = cardRoutes(canvasNodes.value, routed, expanded.value);
+  const routeLine = cardRoutes(canvasNodes.value, routed, expanded.value, drag || cardDrag ? priorSides : new Map());
   const nodes = new Map(canvasNodes.value.map((node) => [node.id, node]));
   return routed.flatMap((line) => {
     const a = nodes.get(line.from), b = nodes.get(line.to);
@@ -564,18 +575,18 @@ const edges = computed(() => {
   });
 });
 const visiblePorts = computed(() => {
-  const result = new Map<string, { top: number; left: boolean }[]>();
-  const positions = new Map(displayed.value.map(node => [node.id, node.position.y]));
-  function add(id: string, y: number, left: boolean) {
+  const result = new Map<string, { top: number; left: number }[]>();
+  const positions = new Map(displayed.value.map(node => [node.id, node.position]));
+  function add(id: string, x: number, y: number) {
     const origin = positions.get(id);
     if (origin === undefined) return;
     const ports = result.get(id) ?? [];
-    ports.push({ top: y - origin, left });
+    ports.push({ top: y - origin.y, left: x - origin.x });
     result.set(id, ports);
   }
   for (const edge of edges.value) {
-    add(edge.source, edge.data.y1, edge.sourceHandle === 'out-left');
-    add(edge.target, edge.data.y2, edge.targetHandle === 'in');
+    add(edge.source, edge.data.x1, edge.data.y1);
+    add(edge.target, edge.data.x2, edge.data.y2);
   }
   return result;
 });
@@ -782,7 +793,7 @@ watch([graph, resetVersion, storageKey, sharedPositions], async ([value], _, onC
             </div>
             <span v-for="(port, i) of visiblePorts.get(id)" :key="i" aria-hidden="true"
               class="pointer-events-none absolute size-2 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 bg-default"
-              :style="{ top: port.top + 'px', left: port.left ? '0%' : '100%', borderColor: data.color }" />
+              :style="{ top: port.top + 'px', left: port.left + 'px', borderColor: data.color }" />
             <Handle id="in" type="target" :position="Position.Left" class="opacity-0" />
             <Handle id="out" type="source" :position="Position.Right" class="opacity-0" />
             <Handle id="out-left" type="source" :position="Position.Left" class="opacity-0" />

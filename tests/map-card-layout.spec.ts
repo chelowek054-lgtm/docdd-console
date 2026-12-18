@@ -1,11 +1,33 @@
 import { expect, it } from 'vitest';
-import { expandedCards, cardRoutes } from '../app/utils/map-card-layout';
+import { expandedCards, cardRoutes, freeMapPassage } from '../app/utils/map-card-layout';
 import { flowNode } from '../app/utils/map-flow';
 import { displaceMapNodes, frameCollision } from '../app/utils/map-presentation';
 import { standardFor } from '../server/lib/map-core';
 
 const card = (id: string, x: number, y: number) => ({
   ...flowNode({ id }, standardFor('domain')!.standard, 'light'), position: { x, y }
+});
+
+it('connects a staggered pair at the bottom and right without moving either card', () => {
+  const nodes = [card('alerts', 656, 175), card('bite', 400, 330)];
+  const line = { id: 'notice', from: 'alerts', to: 'bite' };
+  const route = cardRoutes(nodes, [line], new Set())(line);
+  expect(route).toMatchObject({ x1: 776, y1: 259, x2: 640, y2: 372, blocked: false });
+  expect(route.path).toMatch(/^M[^L]+ C[^L]+$/);
+  expect(freeMapPassage(nodes, [line], new Set(['bite']), [], () => true)).toBe(nodes);
+});
+
+it('separates the six connections in a manually staggered domain overview', () => {
+  const nodes = [card('place', 65, 0), card('water', 0, 120), card('fish', 45, 370),
+    card('share', 302, 390), card('bite', 385, 565), card('alerts', 620, 468), card('trips', 880, 215)];
+  const lines = ['water', 'fish', 'place', 'trips', 'alerts', 'share'].map((id, i) => ({
+    id, from: i < 3 ? 'bite' : id, to: i < 3 ? id : i === 5 ? 'place' : 'bite'
+  }));
+  const route = cardRoutes(nodes, lines, new Set());
+  const routes = lines.map(line => route(line));
+  expect(routes.every(r => !r.blocked)).toBe(true);
+  expect(new Set(routes.flatMap(r => [r.x1 + ',' + r.y1, r.x2 + ',' + r.y2])).size).toBe(12);
+  expect(routes[5]!.path).toContain(' C');
 });
 
 it('pushes a chain without moving the dragged card or distant neighbours', () => {
