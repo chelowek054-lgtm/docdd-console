@@ -3,7 +3,9 @@ import { isDeepStrictEqual } from 'node:util';
 import { load } from 'js-yaml';
 
 import { dropCache } from '../cache';
+import { coerceDates } from '../parse';
 import { normalizeRoot, resolveInside } from '../paths';
+import { validateProject } from '../schema';
 import { DEVELOPMENT_DIR, MANIFEST_FILE } from '../workspace';
 
 export function availableDefault(value: unknown, engines: readonly string[], definitions: readonly { id: string }[],
@@ -38,6 +40,7 @@ export function saveDefault(root: string, value: string | null) {
   const text = readFileSync(file, 'utf8');
   const next = editDefault(text, value);
   if (next !== text) {
+    if (validateProject(coerceDates(load(next))).length) throw new Error('Настройка нарушает схему проекта');
     writeFileSync(file, next, 'utf8');
     dropCache(root);
   }
