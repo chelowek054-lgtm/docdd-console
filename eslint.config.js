@@ -5,7 +5,7 @@ export default tseslint.config(
   // Клода: это копии репозитория, а не его код. Без этого `eslint .` из главного
   // чекаута лезет в сборочный мусор чужой ветки (её `.nuxt` паттерном выше не
   // накрыт — он на один уровень, а не вглубь).
-  { ignores: ['node_modules', 'dist', '.nuxt', '.output', '.claude'] },
+  { ignores: ['node_modules', 'dist', '.nuxt', '.output', '.claude', '.data/review-build-cache/**'] },
   ...tseslint.configs.recommended,
   {
     rules: {
