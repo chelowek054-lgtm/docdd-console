@@ -643,6 +643,7 @@ watch([graph, resetVersion, storageKey, sharedPositions], async ([value], _, onC
     if (current) restoreViewport();
   }
 }, { immediate: true });
+const toolbarSize = inject('mapsToolbarSize', 'xs' as 'xs' | 'sm');
 </script>
 
 <template>
@@ -652,41 +653,41 @@ watch([graph, resetVersion, storageKey, sharedPositions], async ([value], _, onC
     <div v-if="projected" data-map-depth-target><slot name="navigation" /></div>
     <MapGraphNavigation v-else :title="mapTitle" :trail="trail" @enter="enter" />
     <div class="relative z-10 mb-3 flex flex-wrap items-center gap-2">
-      <UButton v-if="placed.length" size="xs" variant="ghost" @click="resetLayout">{{ t('mapGraph.reset') }}</UButton>
-      <UButton v-if="placed.length" size="xs" variant="ghost" @click="fitCards">{{ t('mapGraph.fit') }}</UButton>
+      <UButton v-if="placed.length" :size="toolbarSize" variant="ghost" @click="resetLayout">{{ t('mapGraph.reset') }}</UButton>
+      <UButton v-if="placed.length" :size="toolbarSize" variant="ghost" @click="fitCards">{{ t('mapGraph.fit') }}</UButton>
       <UPopover v-if="lineTypes.length" :portal="false">
-        <UButton size="xs" variant="ghost" icon="i-lucide-list-filter">{{ t('mapGraph.links') }}</UButton>
+        <UButton :size="toolbarSize" variant="ghost" icon="i-lucide-list-filter">{{ t('mapGraph.links') }}</UButton>
         <template #content>
           <div class="grid max-h-72 min-w-44 gap-3 overflow-auto p-3">
             <fieldset class="space-y-1">
               <legend class="mb-1 text-xs font-medium text-muted">{{ t('mapGraph.linkLevels') }}</legend>
               <UCheckbox v-for="level in lineLevels" :key="level" :model-value="!hiddenLevels.includes(level)"
-                :label="t('mapGraph.currentLevel', { n: level })" size="xs"
+                :label="t('mapGraph.currentLevel', { n: level })" :size="toolbarSize"
                 @update:model-value="hiddenLevels = toggleFilter(hiddenLevels, level, $event === true)" />
             </fieldset>
             <fieldset class="space-y-1">
               <legend class="mb-1 text-xs font-medium text-muted">{{ t('mapGraph.linkTypes') }}</legend>
               <UCheckbox v-for="type in lineTypes" :key="type" :model-value="!hiddenTypes.includes(type)"
-                :label="lineTypeTitle(type)" size="xs"
+                :label="lineTypeTitle(type)" :size="toolbarSize"
                 @update:model-value="hiddenTypes = toggleFilter(hiddenTypes, type, $event === true)" />
             </fieldset>
           </div>
         </template>
       </UPopover>
-      <UButton v-if="placed.length" size="xs" variant="ghost" icon="i-lucide-download" @click="downloadSvg">{{ t('mapGraph.svg') }}</UButton>
-      <UButton v-if="reviewLayout && selectArea && placed.length && renderedStorageKey === storageKey" size="xs" variant="soft"
+      <UButton v-if="placed.length" :size="toolbarSize" variant="ghost" icon="i-lucide-download" @click="downloadSvg">{{ t('mapGraph.svg') }}</UButton>
+      <UButton v-if="reviewLayout && selectArea && placed.length && renderedStorageKey === storageKey" :size="toolbarSize" variant="soft"
         @click="emit('proposeLayout', Object.fromEntries(placed.map(({ id, position }) => [id, position])))">Предложить раскладку</UButton>
-      <UButton v-if="placed.length" size="xs" variant="ghost" :icon="fullscreen ? 'i-lucide-minimize' : 'i-lucide-maximize'"
+      <UButton v-if="placed.length" :size="toolbarSize" variant="ghost" :icon="fullscreen ? 'i-lucide-minimize' : 'i-lucide-maximize'"
         :aria-pressed="fullscreen" @click="toggleFullscreen">{{ t(fullscreen ? 't83.m2.fs.exit' : 't83.m2.fs.enter') }}</UButton>
       <span v-if="orphanCount" class="text-xs text-warning">{{ t('mapGraph.orphans', { n: orphanCount }) }}</span>
       <UPopover v-if="projectId && !reviewLayout" :portal="false">
-        <UButton size="xs" variant="ghost" icon="i-lucide-history">{{ t('mapGraph.history') }}</UButton>
+        <UButton :size="toolbarSize" variant="ghost" icon="i-lucide-history">{{ t('mapGraph.history') }}</UButton>
         <template #content>
           <div class="w-72 space-y-2 p-3">
-            <UButton v-if="!reviewLayout && shared?.canPublish" size="xs" :loading="publishing"
+            <UButton v-if="!reviewLayout && shared?.canPublish" :size="toolbarSize" :loading="publishing"
               :disabled="sharedPending || !placed.length || renderedStorageKey !== storageKey" @click="publishLayout">{{ t('mapGraph.publishLayout') }}</UButton>
             <p v-if="presentationIssue" role="status" class="text-xs text-warning">{{ t('mapGraph.presentation.' + presentationIssue) }}</p>
-            <UButton v-if="presentationIssue === 'load'" size="xs" variant="ghost" @click="load">{{ t('mapGraph.retryHistory') }}</UButton>
+            <UButton v-if="presentationIssue === 'load'" :size="toolbarSize" variant="ghost" @click="load">{{ t('mapGraph.retryHistory') }}</UButton>
             <p v-else-if="shared && !shared.history.length" class="text-xs text-muted">{{ t('mapGraph.historyEmpty') }}</p>
             <ol v-else class="max-h-64 space-y-2 overflow-auto text-sm">
               <li v-for="(entry, index) in shared?.history" :key="index" class="border-b border-default pb-1">

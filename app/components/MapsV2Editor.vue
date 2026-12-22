@@ -125,67 +125,67 @@ function remove() {
 </script>
 
 <template>
-  <form class="space-y-4 rounded-lg border border-default p-4" @submit.prevent="save()">
+  <form class="space-y-3 rounded-lg border border-default p-3" @submit.prevent="save()">
     <div class="flex flex-wrap gap-2">
-      <UFormField label="ID"><UInput v-model="form.id" :disabled="form.expected !== null" required /></UFormField>
-      <UFormField label="Название"><UInput v-model="form.title" required /></UFormField>
-      <UFormField label="Тип"><USelect v-model="form.kind" :items="kinds" :disabled="form.expected !== null" /></UFormField>
-      <UFormField label="Лимит группы"><UInput v-model.number="form.childLimit" type="number" min="1" required /></UFormField>
-      <UFormField label="Логин проверяющего"><UInput v-model="form.reviewer" /></UFormField>
-      <UButton type="submit" :loading="busy">Сохранить</UButton>
+      <UFormField :size="mapControlSize" label="ID"><UInput :size="mapControlSize" v-model="form.id" :disabled="form.expected !== null" required /></UFormField>
+      <UFormField :size="mapControlSize" label="Название"><UInput :size="mapControlSize" v-model="form.title" required /></UFormField>
+      <UFormField :size="mapControlSize" label="Тип"><USelect :size="mapControlSize" v-model="form.kind" :items="kinds" :disabled="form.expected !== null" /></UFormField>
+      <UFormField :size="mapControlSize" label="Лимит группы"><UInput :size="mapControlSize" v-model.number="form.childLimit" type="number" min="1" required /></UFormField>
+      <UFormField :size="mapControlSize" label="Логин проверяющего"><UInput :size="mapControlSize" v-model="form.reviewer" /></UFormField>
+      <UButton v-bind="mapButtonProps" type="submit" :loading="busy">Сохранить</UButton>
     </div>
     <div v-if="preview && preview.nodes.length" class="space-y-2">
       <p class="text-sm text-muted">Shift + перетаскивание выделяет узлы рамкой. Щелчок по узлу открывает его поля.</p>
       <MapsV2Canvas :slice="preview" :kind="form.kind" :map-id="'maps-v2:' + form.id" :view-id="'draft:' + (group ?? 'root')"
         editing :positions="positions" :notation="notation" @select="selectOnCanvas" @select-area="selectArea" @propose-layout="proposeLayout" />
       <div v-if="selectedNode" class="flex flex-wrap gap-2">
-        <UFormField label="Название узла"><UInput v-model="selectedNode.title" /></UFormField>
-        <UFormField label="Описание узла"><UInput v-model="selectedNode.description" /></UFormField>
-        <UFormField label="Тип узла"><USelect v-model="selectedNode.type" :items="[...rules.nodeTypes]" /></UFormField>
+        <UFormField :size="mapControlSize" label="Название узла"><UInput :size="mapControlSize" v-model="selectedNode.title" /></UFormField>
+        <UFormField :size="mapControlSize" label="Описание узла"><UInput :size="mapControlSize" v-model="selectedNode.description" /></UFormField>
+        <UFormField :size="mapControlSize" label="Тип узла"><USelect :size="mapControlSize" v-model="selectedNode.type" :items="[...rules.nodeTypes]" /></UFormField>
       </div>
     </div>
     <h2 class="font-medium">Узлы</h2>
     <div v-for="(node, i) in visibleNodes" :key="i" class="flex flex-wrap gap-2">
       <UCheckbox :model-value="selectedNodes.includes(node)" :aria-label="`Выбрать узел ${node.title || i + 1}`"
         @update:model-value="toggleNode(node, $event)" />
-      <UInput v-model="node.id" aria-label="ID узла" placeholder="ID" required />
-      <UInput v-model="node.title" aria-label="Название узла" placeholder="Название" required />
-      <USelect v-model="node.type" :items="[...rules.nodeTypes]" aria-label="Тип узла" />
-      <UInput v-model="node.parent" aria-label="Родитель" placeholder="ID группы" />
-      <UInput v-model="node.description" aria-label="Описание узла" placeholder="Описание" />
+      <UInput :size="mapControlSize" v-model="node.id" aria-label="ID узла" placeholder="ID" required />
+      <UInput :size="mapControlSize" v-model="node.title" aria-label="Название узла" placeholder="Название" required />
+      <USelect :size="mapControlSize" v-model="node.type" :items="[...rules.nodeTypes]" aria-label="Тип узла" />
+      <UInput :size="mapControlSize" v-model="node.parent" aria-label="Родитель" placeholder="ID группы" />
+      <UInput :size="mapControlSize" v-model="node.description" aria-label="Описание узла" placeholder="Описание" />
       <details class="w-full">
         <summary class="cursor-pointer text-sm">Данные и исследования · {{ node.id }}</summary>
         <MapsV2Facts edit :saved="historySize(initial.nodes.find(n => n.id === node.id))" :item="node" :fields="notation?.fields ?? []" scope="узел" />
       </details>
-      <UButton type="button" variant="ghost" @click="removeNode(form.nodes.indexOf(node))">Убрать узел</UButton>
+      <UButton v-bind="mapButtonProps" type="button" variant="ghost" @click="removeNode(form.nodes.indexOf(node))">Убрать узел</UButton>
     </div>
-    <UButton type="button" variant="soft" @click="addNode">Добавить узел</UButton>
+    <UButton v-bind="mapButtonProps" type="button" variant="soft" @click="addNode">Добавить узел</UButton>
     <div v-if="selectedNodes.length >= 2" class="flex flex-wrap gap-2">
-      <UInput v-model="groupId" aria-label="ID группы" placeholder="ID группы" />
-      <UInput v-model="groupTitle" aria-label="Название группы" placeholder="Название группы" />
-      <UInput v-model="groupDescription" aria-label="Назначение группы" placeholder="Назначение группы" />
-      <UButton type="button" variant="soft" @click="groupSelection">Объединить выбранные узлы</UButton>
+      <UInput :size="mapControlSize" v-model="groupId" aria-label="ID группы" placeholder="ID группы" />
+      <UInput :size="mapControlSize" v-model="groupTitle" aria-label="Название группы" placeholder="Название группы" />
+      <UInput :size="mapControlSize" v-model="groupDescription" aria-label="Назначение группы" placeholder="Назначение группы" />
+      <UButton v-bind="mapButtonProps" type="button" variant="soft" @click="groupSelection">Объединить выбранные узлы</UButton>
     </div>
     <h2 class="font-medium">Связи</h2>
     <div v-for="(edge, i) in visibleEdges" :key="i" class="flex flex-wrap gap-2">
-      <UInput v-model="edge.id" aria-label="ID связи" placeholder="ID" required />
-      <UInput v-model="edge.from" aria-label="Откуда" placeholder="Откуда" required />
-      <UInput v-model="edge.to" aria-label="Куда" placeholder="Куда" required />
-      <USelect v-model="edge.type" :items="[...rules.edgeTypes]" aria-label="Тип связи" />
-      <UInput v-model="edge.description" aria-label="Описание связи" placeholder="Описание" />
+      <UInput :size="mapControlSize" v-model="edge.id" aria-label="ID связи" placeholder="ID" required />
+      <UInput :size="mapControlSize" v-model="edge.from" aria-label="Откуда" placeholder="Откуда" required />
+      <UInput :size="mapControlSize" v-model="edge.to" aria-label="Куда" placeholder="Куда" required />
+      <USelect :size="mapControlSize" v-model="edge.type" :items="[...rules.edgeTypes]" aria-label="Тип связи" />
+      <UInput :size="mapControlSize" v-model="edge.description" aria-label="Описание связи" placeholder="Описание" />
       <details class="w-full">
         <summary class="cursor-pointer text-sm">Данные и исследования · {{ edge.id }}</summary>
         <MapsV2Facts edit :saved="historySize(initial.edges.find(n => n.id === edge.id))" :item="edge" :fields="notation?.fields ?? []" scope="связь" />
       </details>
-      <UButton type="button" variant="ghost" @click="form.edges.splice(form.edges.indexOf(edge), 1)">Убрать связь</UButton>
+      <UButton v-bind="mapButtonProps" type="button" variant="ghost" @click="form.edges.splice(form.edges.indexOf(edge), 1)">Убрать связь</UButton>
     </div>
-    <UButton type="button" variant="soft" @click="form.edges.push({ id: '', from: '', to: '', type: rules.edgeTypes[0] ?? '' })">Добавить связь</UButton>
+    <UButton v-bind="mapButtonProps" type="button" variant="soft" @click="form.edges.push({ id: '', from: '', to: '', type: rules.edgeTypes[0] ?? '' })">Добавить связь</UButton>
     <p v-if="message" role="status">{{ message }}</p>
     <UCheckbox v-if="showConnectivity" v-model="acceptDisconnected" label="Оставить несвязанные элементы и сохранить" />
     <div class="flex gap-2">
-      <UButton type="submit" :loading="busy">Сохранить</UButton>
-      <UButton type="button" variant="ghost" @click="emit('cancel')">Закрыть</UButton>
-      <UButton v-if="form.expected !== null" type="button" color="error" variant="soft" :disabled="busy" @click="remove">Удалить карту</UButton>
+      <UButton v-bind="mapButtonProps" type="submit" :loading="busy">Сохранить</UButton>
+      <UButton v-bind="mapButtonProps" type="button" variant="ghost" @click="emit('cancel')">Закрыть</UButton>
+      <UButton v-bind="mapButtonProps" v-if="form.expected !== null" type="button" color="error" variant="soft" :disabled="busy" @click="remove">Удалить карту</UButton>
     </div>
   </form>
 </template>

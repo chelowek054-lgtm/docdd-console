@@ -133,7 +133,7 @@ async function approve() {
             :items="roles.map((role) => ({ label: role.name, value: role.id }))"
           />
           <UButton variant="ghost" color="neutral" @click="current = null">{{ t('ma.cancel') }}</UButton>
-          <UButton :loading="busy" :disabled="loading || !denied.allowed" icon="i-lucide-check" @click="approve">{{ t('maps.records.approve') }}</UButton>
+          <UButton :loading="busy" :disabled="loading || !denied.allowed" icon="i-lucide-check" class="rounded-lg px-5 shadow-sm" @click="approve">{{ t('maps.records.approve') }}</UButton>
         </div>
       </template>
     </USlideover>

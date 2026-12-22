@@ -684,9 +684,7 @@ const views = computed(() => {
 });
 
 // Ссылка с группой в адресе ведёт на её вкладку, а не на первую (docs/04-ui.md, «Группы кодовой карты»).
-const startTab = route.query['fgroup'] || route.query['fkind'] || route.query['fview']
-  ? 'dataflow'
-  : route.query['group'] || route.query['view'] ? 'codemap' : 'functional';
+const startTab = legacyMapTab(route.query);
 const shown = ref<'codemap' | 'dataflow' | 'userflow' | 'functional'>(startTab);
 const codeTab = ref<'inventory' | 'graph'>('graph');
 const current = computed(() => views.value.find((view) => view.key === shown.value));
@@ -1298,10 +1296,10 @@ const customCurrent = computed(() => customMaps.value.definitions.find((item) =>
 const asideShown = computed(() => Boolean(customCurrent.value) || requiredShown.value !== null);
 /** Четыре обязательные карты — первым рядом (A-0010, R-0140); у каждой свой вопрос. */
 const requiredTabs = computed(() => [
-  { key: 'functional', title: t('maps.v.functional'), active: !asideShown.value && shown.value === 'functional', open: () => { shown.value = 'functional'; customShown.value = null; } },
-  { key: 'domain', title: t('maps.v.domain'), active: requiredShown.value === 'domain', open: () => { requiredShown.value = 'domain'; } },
-  { key: 'sysdesign', title: t('maps.v.sysdesign'), active: requiredShown.value === 'sysdesign', open: () => { requiredShown.value = 'sysdesign'; } },
-  { key: 'codemap', title: t('maps.v.codemap'), active: !asideShown.value && shown.value === 'codemap', open: () => { codeTab.value = 'graph'; shown.value = 'codemap'; customShown.value = null; } }
+  { key: 'functional', title: t('maps.v.functional'), active: !asideShown.value && shown.value === 'functional' },
+  { key: 'domain', title: t('maps.v.domain'), active: requiredShown.value === 'domain' },
+  { key: 'sysdesign', title: t('maps.v.sysdesign'), active: requiredShown.value === 'sysdesign' },
+  { key: 'codemap', title: t('maps.v.codemap'), active: !asideShown.value && shown.value === 'codemap' }
 ]);
 
 /** Открытая рабочая карта, которую этот человек вправе удалить (ADR-0036): создатель или администратор. */
@@ -1385,24 +1383,76 @@ const workingTabs = computed(() => [
   ...views.value.filter((view) => view.key !== 'functional' && view.key !== 'codemap').map((view) => ({ label: view.title, value: `engine:${view.key}`, badge: view.count })),
   ...customMaps.value.definitions.map((item) => ({ label: item.title, value: item.id, badge: customMaps.value.maps[item.id]?.nodes.length ?? 0 }))
 ]);
-function pickWorking(value: string | number) {
-  const key = String(value);
-  if (key.startsWith('engine:')) { shown.value = key.slice(7) as typeof shown.value; customShown.value = null; }
-  else customShown.value = key || null;
-}
 watch(views, (list) => {
   const first = list[0];
   if (first && !list.some((view) => view.key === shown.value)) shown.value = first.key as typeof shown.value;
 });
+
+type Catalog = {
+  maps: { id: string; title: string; kind: import('~~/server/lib/maps-v2/infrastructure/files').MapV2Revision['kind'] }[];
+  canCreate: boolean;
+  canEditTemplate: boolean;
+};
+const { data: catalog, error: catalogError, status: catalogStatus, refresh: refreshCatalog } = useFetch<Catalog>(
+  () => `/api/projects/${encodeURIComponent(projectId.value)}/maps-v2`, { immediate: !strategic }
+);
+const modern = computed(() => !strategic && mapSource(route.query, !!catalog.value?.maps.length) === 'v2');
+const selectedV2 = computed(() => route.query.map ?? catalog.value?.maps.find(item => item.kind === 'strategic')?.id ?? catalog.value?.maps[0]?.id);
+watch(() => modern.value ? null : legacyMapTab(route.query), tab => {
+  if (tab) shown.value = tab;
+  if (tab === 'codemap') codeTab.value = 'graph';
+});
+
+if (!strategic) provide('mapsToolbarSize', mapControlSize);
+const basicIcons: Record<string, string> = {
+  functional: 'i-lucide-compass', domain: 'i-lucide-boxes', sysdesign: 'i-lucide-network', codemap: 'i-lucide-code-xml'
+};
+const navigation = computed(() => mapNavigation(requiredTabs.value.map(tab => tab.title), [
+  ...workingTabs.value.map(item => ({
+    label: item.label,
+    modern: false,
+    active: !modern.value && item.value === (customShown.value ?? (requiredShown.value ? '' : `engine:${shown.value}`)),
+    to: { query: { source: 'legacy', ...(item.value.startsWith('engine:') ? { tab: item.value.slice(7) } : { cmap: item.value }) } }
+  })),
+  ...(catalog.value?.maps ?? []).map(item => ({
+    label: item.title,
+    modern: true,
+    active: modern.value && selectedV2.value === item.id,
+    to: { query: { map: item.id } }
+  }))
+]));
 </script>
 
 <template>
-  <div class="space-y-5">
+  <div :class="strategic ? 'space-y-5' : 'maps-page space-y-3'">
+    <template v-if="!strategic">
+      <nav aria-label="Карты проекта" class="map-strip flex min-w-0 max-w-full flex-nowrap items-center gap-1.5 overflow-x-auto overflow-y-hidden px-1 py-2">
+        <UButton v-for="tab in requiredTabs" :key="tab.key" :data-required-map="tab.key" class="shrink-0 whitespace-nowrap rounded-lg" v-bind="mapButtonProps"
+          :icon="basicIcons[tab.key]" :color="!modern && tab.active ? 'primary' : 'neutral'"
+          :to="{ query: { source: 'legacy', ...(['domain', 'sysdesign'].includes(tab.key) ? { rmap: tab.key } : { tab: tab.key }) } }"
+          :variant="!modern && tab.active ? 'solid' : 'soft'">{{ tab.title }}</UButton>
+        <UDropdownMenu v-if="navigation.collapsed" :items="navigation.items" :content="{ align: 'end' }">
+          <UButton v-bind="mapButtonProps" class="shrink-0 whitespace-nowrap rounded-lg" trailing-icon="i-lucide-chevron-down"
+            :variant="navigation.selected ? 'solid' : 'outline'">
+            Ещё {{ navigation.items.length }}
+            <span v-if="navigation.selected" class="max-w-56 truncate">· {{ navigation.selected }}</span>
+          </UButton>
+        </UDropdownMenu>
+        <template v-else>
+          <UButton v-for="item in navigation.items" :key="JSON.stringify(item.to.query)" class="shrink-0 whitespace-nowrap rounded-lg" v-bind="mapButtonProps"
+            :color="item.active ? 'primary' : 'neutral'" :to="item.to" :variant="item.active ? 'solid' : 'ghost'">{{ item.label }}</UButton>
+        </template>
+      </nav>
+      <p v-if="catalogError" role="alert">Не удалось загрузить карты V2. <UButton variant="link" @click="refreshCatalog()">Повторить</UButton></p>
+    </template>
+    <p v-if="!strategic && catalogStatus === 'pending' && !catalog">Загрузка карт…</p>
+    <MapsV2Workspace v-if="!strategic && catalog" :key="projectId" :modern="modern" :catalog="catalog" :refresh="refreshCatalog" />
+    <template v-if="!modern && (strategic || catalog || catalogStatus !== 'pending')">
     <ProjectFailure v-if="failure" :failure="failure" />
 
     <template v-else>
       <div class="flex flex-wrap items-center gap-3">
-        <h1 v-if="!strategic" class="text-xl font-semibold">{{ t('maps.title') }}</h1>
+
         <p v-if="map" class="text-sm text-muted">
           {{ t('t83.m2.m.byMaps', { maps: tn('t83.m2.pl.mapsOf', map.from.length) }) }}
         </p>
@@ -1516,32 +1566,11 @@ watch(views, (list) => {
 
       </p>
 
-      <!-- Пользовательские карты от общей картины не зависят (docs/adr/0028-custom-maps.md):
-           их вкладки и «Новая карта» видны и тогда, когда подтверждённых карт нет. -->
-      <!-- Все карты — одной строкой с прокруткой: встроенные (плашки), затем
-           пользовательские (подчёркнутые) и «Новая карта». Вид разный нарочно:
-           встроенные заданы консолью, свои — проектом. -->
-      <div v-if="!strategic" class="ds-scroll flex flex-nowrap items-center gap-3 overflow-x-auto pb-2">
-        <!-- Две категории (ADR-0035): стратегическая карта — одна, плашкой; все остальные — одним рядом,
-             одинаково: шаблон с движком и своя карта для человека не различаются. -->
-        <!-- Обязательные четыре (A-0010) — всегда, даже пустые: пустая — тоже ответ, и вкладка его покажет. -->
-        <UButton
-          v-for="tab in requiredTabs"
-          :key="tab.key"
-          class="shrink-0"
-          :data-required-map="tab.key"
-          :variant="tab.active ? 'solid' : 'soft'"
-          @click="tab.open"
-        >{{ tab.title }}</UButton>
-        <UTabs
-          v-if="workingTabs.length"
-          :model-value="customShown ?? (requiredShown || shown === 'functional' || shown === 'codemap' ? '' : `engine:${shown}`)"
-          variant="link"
-          :items="workingTabs"
-          :ui="{ root: 'w-auto shrink-0', list: 'w-auto' }"
-          @update:model-value="pickWorking"
-        />
-        <UButton class="shrink-0" icon="i-lucide-plus" size="sm" variant="soft" :label="t('maps.newMap')" @click="customFormOpen = true" />
+      <UAlert v-if="!strategic && catalog && !catalogError" color="info" variant="subtle"
+        title="Для работы с предложениями V2 обновите карты до версии 2"
+        description="Попросите LLM помочь с переносом. Текущую карту можно продолжать использовать." />
+      <div v-if="!strategic" class="flex flex-wrap items-center gap-3">
+        <UButton class="shrink-0" icon="i-lucide-plus" size="sm" variant="soft" label="Создать в прежнем формате" @click="customFormOpen = true" />
         <UButton v-if="deletable" class="shrink-0" icon="i-lucide-trash-2" size="sm" color="error" variant="ghost" :label="t('maps.del.button')" @click="deleteMap" />
       </div>
       <p v-for="problem in customMaps.problems" :key="problem" class="text-sm text-warning">{{ problem }}</p>
@@ -1975,5 +2004,45 @@ watch(views, (list) => {
         </div>
       </template>
     </template>
+    </template>
   </div>
 </template>
+
+<style scoped>
+.maps-page :deep(form h2),
+.maps-page :deep(form h3) {
+  font-size: var(--ds-font-body);
+  line-height: var(--ds-line-body);
+  font-weight: var(--ds-weight-title);
+}
+
+.maps-page :deep(.map-summary) {
+  cursor: pointer;
+  padding: var(--ds-space-xs) var(--ds-space-sm);
+  border-radius: var(--ds-radius-sm);
+  font-size: var(--ds-font-caption);
+  line-height: calc(var(--ds-space-md) + var(--ds-space-sm));
+  font-weight: var(--ds-weight-lead);
+}
+.maps-page :deep(.map-summary:hover) { background: var(--ui-bg-elevated); }
+
+.map-strip {
+  scrollbar-color: var(--ui-text-muted) transparent;
+  scrollbar-width: thin;
+}
+
+@supports selector(::-webkit-scrollbar) {
+  .map-strip {
+    scrollbar-color: auto;
+    scrollbar-width: auto;
+  }
+  .map-strip::-webkit-scrollbar { height: 0.25rem; width: 0; }
+  .map-strip::-webkit-scrollbar-button,
+  .map-strip::-webkit-scrollbar-corner { display: none; }
+  .map-strip::-webkit-scrollbar-track { background: transparent; }
+  .map-strip::-webkit-scrollbar-thumb {
+    background: var(--ui-text-muted);
+    border-radius: 1rem;
+  }
+}
+</style>
