@@ -413,6 +413,7 @@ export interface ArchitectureConfig {
 }
 
 export interface ProjectManifest {
+  default_map?: string | null;
   contract: string;
   project: { id: string; name: string; description?: string; /** Пояс IANA: по нему время в журнале (ADR-0039). */ timezone?: string };
   paths: Partial<Record<SectionKey, string>>;

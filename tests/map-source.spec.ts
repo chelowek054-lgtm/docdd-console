@@ -1,20 +1,31 @@
 import { describe, expect, it } from 'vitest';
-import { legacyMapTab, mapNavigation, mapSource } from '../app/utils/map-source';
+import { legacyMapTab, mapNavigation, mapSource, startMapQuery } from '../app/utils/map-source';
 
 describe('единый раздел карт', () => {
-  it('предпочитает V2 только при наличии карт', () => {
-    expect(mapSource({}, true)).toBe('v2');
-    expect(mapSource({}, false)).toBe('legacy');
+  it('без настройки открывает базовую стратегическую даже при наличии V2', () => {
+    expect(mapSource({})).toBe('legacy');
+    expect(legacyMapTab({})).toBe('functional');
+    expect(startMapQuery({}, null, ['first'])).toBeNull();
+    expect(startMapQuery({}, 'v2:hidden', ['first'])).toBeNull();
+  });
+  it('различает виды стартовой карты и сохраняет прямые ссылки', () => {
+    expect(startMapQuery({}, 'base:domain', [])).toMatchObject({ rmap: 'domain' });
+    expect(startMapQuery({}, 'base:codemap', [])).toMatchObject({ tab: 'codemap' });
+    expect(startMapQuery({}, 'engine:userflow', [])).toMatchObject({ tab: 'userflow' });
+    expect(startMapQuery({}, 'custom:x', ['x'])).toMatchObject({ cmap: 'x' });
+    expect(startMapQuery({}, 'v2:x', ['x'])).toEqual({ map: 'x' });
+    expect(startMapQuery({ group: 'a' }, 'v2:x', ['x'])).toBeNull();
+    expect(startMapQuery({ map: 'x' }, 'base:domain', ['x'])).toBeNull();
   });
   it('различает совпадающие имена и сохраняет адрес недоступной карты', () => {
-    expect(mapSource({ cmap: 'same' }, true)).toBe('legacy');
-    expect(mapSource({ map: 'same' }, false)).toBe('v2');
-    expect(mapSource({ source: 'legacy', tab: 'functional' }, true)).toBe('legacy');
+    expect(mapSource({ cmap: 'same' })).toBe('legacy');
+    expect(mapSource({ map: 'same' })).toBe('v2');
+    expect(mapSource({ source: 'legacy', tab: 'functional' })).toBe('legacy');
   });
   it('различает ссылки на группы при переходе и возврате', () => {
-    expect(mapSource({ source: 'v2', group: 'a' }, false)).toBe('v2');
-    expect(mapSource({ map: 'x', group: 'a', revision: '2' }, true)).toBe('v2');
-    expect(mapSource({ group: 'a' }, true)).toBe('legacy');
+    expect(mapSource({ source: 'v2', group: 'a' })).toBe('v2');
+    expect(mapSource({ map: 'x', group: 'a', revision: '2' })).toBe('v2');
+    expect(mapSource({ group: 'a' })).toBe('legacy');
     expect(legacyMapTab({ group: 'a' })).toBe('codemap');
     expect(legacyMapTab({ fview: 'all' })).toBe('dataflow');
     expect(legacyMapTab({ tab: 'userflow' })).toBe('userflow');

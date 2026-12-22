@@ -1,10 +1,17 @@
-/** Старые ссылки используют group без идентификатора карты. */
-export function mapSource(query: Record<string, unknown>, hasV2: boolean) {
-  if (query.source === 'legacy') return 'legacy';
-  if (query.source === 'v2' || query.map) return 'v2';
-  const legacyKeys = ['view', 'group', 'open', 'depth', 'fgroup', 'fkind', 'fview', 'calls',
-    'cmap', 'rmap', 'cgroup', 'cdepth', 'copen', 'capmode', 'capview', 'capgroup'];
-  return hasV2 && !legacyKeys.some(key => key in query) ? 'v2' : 'legacy';
+/** Прямой адрес всегда важнее настройки проекта. */
+export function mapSource(query: Record<string, unknown>) {
+  return query.source !== 'legacy' && (query.source === 'v2' || query.map) ? 'v2' : 'legacy';
+}
+
+export function startMapQuery(query: Record<string, unknown>, key: string | null | undefined, visibleV2: readonly string[]) {
+  if (Object.keys(query).length || !key) return null;
+  if (key.startsWith('v2:')) return visibleV2.includes(key.slice(3)) ? { map: key.slice(3) } : null;
+  if (key.startsWith('custom:')) return { source: 'legacy', cmap: key.slice(7) };
+  if (key === 'base:domain' || key === 'base:sysdesign') return { source: 'legacy', rmap: key.slice(5) };
+  if (key === 'base:codemap' || key === 'engine:dataflow' || key === 'engine:userflow') {
+    return { source: 'legacy', tab: key.split(':')[1] };
+  }
+  return null;
 }
 
 export function legacyMapTab(query: Record<string, unknown>) {

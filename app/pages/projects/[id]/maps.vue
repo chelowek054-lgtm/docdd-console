@@ -1230,6 +1230,7 @@ function nestedScope<M extends { id: string }, I extends { from: string; to: str
 
 
 type CustomMapsResponse = {
+  defaultMap?: string | null;
   definitions: CustomMapDefinition[];
   problems: string[];
   maps: Record<string, CustomMapContent>;
@@ -1396,7 +1397,7 @@ type Catalog = {
 const { data: catalog, error: catalogError, status: catalogStatus, refresh: refreshCatalog } = useFetch<Catalog>(
   () => `/api/projects/${encodeURIComponent(projectId.value)}/maps-v2`, { immediate: !strategic }
 );
-const modern = computed(() => !strategic && mapSource(route.query, !!catalog.value?.maps.length) === 'v2');
+const modern = computed(() => !strategic && mapSource(route.query) === 'v2');
 const selectedV2 = computed(() => route.query.map ?? catalog.value?.maps.find(item => item.kind === 'strategic')?.id ?? catalog.value?.maps[0]?.id);
 watch(() => modern.value ? null : legacyMapTab(route.query), tab => {
   if (tab) shown.value = tab;
@@ -1410,39 +1411,84 @@ const basicIcons: Record<string, string> = {
 const navigation = computed(() => mapNavigation(requiredTabs.value.map(tab => tab.title), [
   ...workingTabs.value.map(item => ({
     label: item.label,
+    key: item.value.startsWith('engine:') ? item.value : `custom:${item.value}`,
     modern: false,
     active: !modern.value && item.value === (customShown.value ?? (requiredShown.value ? '' : `engine:${shown.value}`)),
     to: { query: { source: 'legacy', ...(item.value.startsWith('engine:') ? { tab: item.value.slice(7) } : { cmap: item.value }) } }
   })),
   ...(catalog.value?.maps ?? []).map(item => ({
     label: item.title,
+    key: `v2:${item.id}`,
     modern: true,
     active: modern.value && selectedV2.value === item.id,
     to: { query: { map: item.id } }
   }))
 ]));
+
+const startOptions = computed(() => [
+  ...requiredTabs.value.map(tab => ({ label: tab.title, key: `base:${tab.key}` })),
+  ...navigation.value.items
+]);
+const startKey = computed(() => startOptions.value.find(item => item.key === customMaps.value.defaultMap)?.key ?? 'base:functional');
+const savingStart = ref(false);
+const startError = ref('');
+async function setStart(key: string) {
+  if (savingStart.value) return;
+  savingStart.value = true;
+  startError.value = '';
+  try {
+    await $fetch(`/api/projects/${encodeURIComponent(projectId.value)}/maps/default`, {
+      method: 'PUT', body: { value: key === 'base:functional' ? null : key }
+    });
+    await refreshCustom();
+  } catch {
+    startError.value = 'Не удалось сохранить стартовую карту. Проверьте права и доступность карты.';
+  } finally {
+    savingStart.value = false;
+  }
+}
+const startMenu = computed(() => startOptions.value.map(item => ({
+  label: item.label,
+  icon: item.key === startKey.value ? 'i-lucide-check' : 'i-lucide-map',
+  onSelect: () => setStart(item.key)
+})));
+onMounted(() => {
+  if (strategic) return;
+  watch(() => startMapQuery(route.query, customMaps.value.defaultMap, catalog.value?.maps.map(map => map.id) ?? []), query => {
+    if (query && !savingStart.value) void router.replace({ query, hash: route.hash });
+  }, { immediate: true });
+});
 </script>
 
 <template>
   <div :class="strategic ? 'space-y-5' : 'maps-page space-y-3'">
     <template v-if="!strategic">
-      <nav aria-label="Карты проекта" class="map-strip flex min-w-0 max-w-full flex-nowrap items-center gap-1.5 overflow-x-auto overflow-y-hidden px-1 py-2">
-        <UButton v-for="tab in requiredTabs" :key="tab.key" :data-required-map="tab.key" class="shrink-0 whitespace-nowrap rounded-lg" v-bind="mapButtonProps"
-          :icon="basicIcons[tab.key]" :color="!modern && tab.active ? 'primary' : 'neutral'"
-          :to="{ query: { source: 'legacy', ...(['domain', 'sysdesign'].includes(tab.key) ? { rmap: tab.key } : { tab: tab.key }) } }"
-          :variant="!modern && tab.active ? 'solid' : 'soft'">{{ tab.title }}</UButton>
-        <UDropdownMenu v-if="navigation.collapsed" :items="navigation.items" :content="{ align: 'end' }">
-          <UButton v-bind="mapButtonProps" class="shrink-0 whitespace-nowrap rounded-lg" trailing-icon="i-lucide-chevron-down"
-            :variant="navigation.selected ? 'solid' : 'outline'">
-            Ещё {{ navigation.items.length }}
-            <span v-if="navigation.selected" class="max-w-56 truncate">· {{ navigation.selected }}</span>
+      <div class="flex min-w-0 items-center gap-2">
+        <nav aria-label="Карты проекта" class="map-strip flex flex-1 min-w-0 max-w-full flex-nowrap items-center gap-1.5 overflow-x-auto overflow-y-hidden px-1 py-2">
+          <UButton v-for="tab in requiredTabs" :key="tab.key" :data-required-map="tab.key" class="shrink-0 whitespace-nowrap rounded-lg" v-bind="mapButtonProps"
+            :icon="basicIcons[tab.key]" :color="!modern && tab.active ? 'primary' : 'neutral'"
+            :to="{ query: { source: 'legacy', ...(['domain', 'sysdesign'].includes(tab.key) ? { rmap: tab.key } : { tab: tab.key }) } }"
+            :variant="!modern && tab.active ? 'solid' : 'soft'">{{ tab.title }}</UButton>
+          <UDropdownMenu v-if="navigation.collapsed" :items="navigation.items" :content="{ align: 'end' }">
+            <UButton v-bind="mapButtonProps" class="shrink-0 whitespace-nowrap rounded-lg" trailing-icon="i-lucide-chevron-down"
+              :variant="navigation.selected ? 'solid' : 'outline'">
+              Ещё {{ navigation.items.length }}
+              <span v-if="navigation.selected" class="max-w-56 truncate">· {{ navigation.selected }}</span>
+            </UButton>
+          </UDropdownMenu>
+          <template v-else>
+            <UButton v-for="item in navigation.items" :key="JSON.stringify(item.to.query)" class="shrink-0 whitespace-nowrap rounded-lg" v-bind="mapButtonProps"
+              :color="item.active ? 'primary' : 'neutral'" :to="item.to" :variant="item.active ? 'solid' : 'ghost'">{{ item.label }}</UButton>
+          </template>
+        </nav>
+        <UDropdownMenu v-if="allowed('team').allowed && customData && !('error' in customData)" :items="startMenu" :content="{ align: 'end' }">
+          <UButton v-bind="mapButtonProps" color="neutral" variant="outline" icon="i-lucide-house" class="shrink-0"
+            :loading="savingStart" aria-label="Стартовая карта проекта" title="Стартовая карта проекта">
+            <span class="hidden lg:inline">Стартовая карта</span>
           </UButton>
         </UDropdownMenu>
-        <template v-else>
-          <UButton v-for="item in navigation.items" :key="JSON.stringify(item.to.query)" class="shrink-0 whitespace-nowrap rounded-lg" v-bind="mapButtonProps"
-            :color="item.active ? 'primary' : 'neutral'" :to="item.to" :variant="item.active ? 'solid' : 'ghost'">{{ item.label }}</UButton>
-        </template>
-      </nav>
+      </div>
+      <p v-if="startError" role="alert" class="text-sm text-error">{{ startError }}</p>
       <p v-if="catalogError" role="alert">Не удалось загрузить карты V2. <UButton variant="link" @click="refreshCatalog()">Повторить</UButton></p>
     </template>
     <p v-if="!strategic && catalogStatus === 'pending' && !catalog">Загрузка карт…</p>
