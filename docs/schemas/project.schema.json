@@ -14,6 +14,10 @@
       "const": "docdd.workspace/1",
       "description": "Поколение контракта. Незнакомое отвергается целиком."
     },
+    "default_map": {
+      "type": ["string", "null"],
+      "description": "Стартовая карта проекта с префиксом base:, engine:, custom: или v2:. Отсутствие значения и null открывают базовую стратегическую карту."
+    },
     "project": {
       "type": "object",
       "required": [

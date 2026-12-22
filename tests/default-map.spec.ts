@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { load } from 'js-yaml';
 import { describe, expect, it } from 'vitest';
 
+import { readManifest } from '../server/lib/workspace';
 import { availableDefault, editDefault, saveDefault } from '../server/lib/default-map';
 
 describe('стартовая карта проекта', () => {
@@ -22,14 +23,23 @@ describe('стартовая карта проекта', () => {
   it('меняет только выбранный проект', () => {
     const dir = mkdtempSync(join(tmpdir(), 'docdd-start-'));
     const file = (id: string) => join(dir, id, 'docs/development/project.yaml');
+    const source = 'contract: docdd.workspace/1\nproject: { id: demo, name: Demo }\npaths: { requirements: requirements, tasks: tasks }\n';
     try {
       for (const id of ['one', 'two']) {
         mkdirSync(join(dir, id, 'docs/development'), { recursive: true });
-        writeFileSync(file(id), 'project: {}');
+        writeFileSync(file(id), source);
       }
-      saveDefault(join(dir, 'one'), 'base:domain');
-      expect(readFileSync(file('one'), 'utf8')).toContain('base:domain');
-      expect(readFileSync(file('two'), 'utf8')).toBe('project: {}');
+      const root = join(dir, 'one');
+      expect(readManifest(root).default_map).toBeUndefined();
+      for (const key of ['v2:food-strategic', 'base:domain', 'engine:userflow', 'custom:notes', null]) {
+        saveDefault(root, key);
+        expect(readManifest(root).default_map).toBe(key);
+      }
+      expect(readFileSync(file('two'), 'utf8')).toBe(source);
+      const invalid = source + 'unknown_key: true\n';
+      writeFileSync(file('two'), invalid);
+      expect(() => saveDefault(join(dir, 'two'), 'base:domain')).toThrow();
+      expect(readFileSync(file('two'), 'utf8')).toBe(invalid);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });
