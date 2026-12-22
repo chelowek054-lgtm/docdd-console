@@ -1,8 +1,8 @@
 <script setup lang="ts">
-// Глубина карт (ADR-0027, docs/04-ui.md «Глубина карт»): путь «Все › А › Б»,
-// «Глубина» 1, 2, 3, все и «Раскрыть на месте». Состояние только в адресе;
+// Один уровень, путь по тому же дереву, что использует проекция холста.
+// Текущая группа хранится в адресе;
 // дерево считается на клиенте чистыми функциями сервера, в файлы компонент не ходит.
-import { ancestors, maxDepth, type TreeNode } from '~~/server/lib/hierarchy';
+import { ancestors, type TreeNode } from '~~/server/lib/hierarchy';
 import { groupTree, type DeclaredGroup, type GroupImport, type GroupModule } from '~~/server/lib/groups';
 const { t } = useT();
 
@@ -47,7 +47,7 @@ const depthKey = computed(() => (props.kind === 'custom' ? 'cdepth' : 'depth'));
 const openKey = computed(() => (props.kind === 'custom' ? 'copen' : 'open'));
 
 const nodes = computed<(TreeNode & { title: string })[]>(() => {
-  if (props.kind === 'custom') {
+  if (props.tree || props.kind === 'custom') {
     return (props.tree ?? []).map((item) => ({ id: item.id, parent: item.parent, title: item.title ?? item.id }));
   }
   if (props.kind === 'functional') {
@@ -66,14 +66,10 @@ const nodes = computed<(TreeNode & { title: string })[]>(() => {
     .map(([id, title]) => ({ id, title, parent: tree.groupOf(id) }))];
 });
 
-const deepest = computed(() => maxDepth(nodes.value));
 const selected = computed(() => {
-  const id = String(route.query[groupKey.value] ?? '');
+  const id = String(route.query[openKey.value] ?? route.query[groupKey.value] ?? '');
   return nodes.value.some((node) => node.id === id) ? id : '';
 });
-const relativeDeepest = computed(() => selected.value
-  ? Math.max(1, ...nodes.value.map((node) => ancestors(node.id, nodes.value).indexOf(selected.value) + 1))
-  : deepest.value + 1);
 
 /** Путь от корня к выбранной группе; звено — ссылка на свой уровень. */
 const trail = computed(() => {
@@ -83,26 +79,10 @@ const trail = computed(() => {
     .map((id) => ({ id, title: titles.get(id) ?? id }));
 });
 
-const depth = computed(() => {
-  const wanted = String(route.query[depthKey.value] ?? '');
-  return wanted === 'all' || /^[1-9]$/.test(wanted) ? wanted : '';
-});
-const levels = computed(() => [
-  ...Array.from({ length: Math.min(9, relativeDeepest.value) }, (_, i) => ({ value: String(i + 1), label: String(i + 1) })),
-  { value: 'all', get label() { return t('t83.m2.all'); } }
-]);
-const canOpen = computed(() => !!selected.value && nodes.value.some((node) => node.parent === selected.value));
-const opened = computed(() => String(route.query[openKey.value] ?? '') === selected.value && !!selected.value);
-
 function change(query: Record<string, string | undefined>) {
   void router.push({ query: { ...route.query, ...query } });
 }
-const goGroup = (id: string | null) => change({ [groupKey.value]: id ?? undefined, [openKey.value]: undefined });
-const setDepth = (value: string) => change({ [depthKey.value]: depth.value === value ? undefined : value, [openKey.value]: undefined });
-const openInPlace = () => change({ [openKey.value]: opened.value ? undefined : selected.value });
-const standardDepth = computed(() => depth.value === 'all' ||
-  (!depth.value && route.query[props.kind === 'functional' ? 'capview' : 'view'] === 'all')
-  ? relativeDeepest.value : Math.min(relativeDeepest.value, Number(depth.value) || 1));
+const goGroup = (id: string | null) => change({ [groupKey.value]: id ?? undefined, [openKey.value]: undefined, [depthKey.value]: undefined });
 function standardGroup(id?: string) {
   change({ [groupKey.value]: id, [openKey.value]: undefined, [depthKey.value]: undefined,
     [props.kind === 'functional' ? 'capview' : 'view']: undefined });
@@ -110,8 +90,7 @@ function standardGroup(id?: string) {
 </script>
 
 <template>
-  <MapGraphNavigation v-if="standard" :title="mapTitle" :trail="trail" :max-depth="relativeDeepest" :depth="standardDepth"
-    @enter="standardGroup" @update:depth="change({ [depthKey]: $event === relativeDeepest ? 'all' : String($event), [openKey]: undefined })" />
+  <MapGraphNavigation v-if="standard" :title="mapTitle" :trail="trail" @enter="standardGroup" />
   <Teleport v-else :to="fullscreenTarget ?? 'body'" :disabled="!fullscreenTarget">
   <div class="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
     <nav class="flex flex-wrap items-center gap-1" :aria-label="t('mapGraph.location')">
@@ -127,29 +106,6 @@ function standardGroup(id?: string) {
       </template>
     </nav>
     <UBadge variant="subtle" color="neutral">{{ t('mapGraph.currentLevel', { n: trail.length + 1 }) }}</UBadge>
-    <div v-if="relativeDeepest > 1" class="flex items-center gap-1">
-      <span class="text-muted">{{ t('mapGraph.visibleLevels') }}</span>
-      <UButton
-        v-for="level in levels"
-        :key="level.value"
-        size="xs"
-        color="neutral"
-        :variant="depth === level.value ? 'solid' : 'outline'"
-        @click="setDepth(level.value)"
-      >
-        {{ level.label }}
-      </UButton>
-    </div>
-    <UButton
-      v-if="canOpen"
-      size="xs"
-      color="neutral"
-      :variant="opened ? 'solid' : 'outline'"
-      icon="i-lucide-unfold-vertical"
-      @click="openInPlace"
-    >
-      {{ t('t83.map-depth-bar.3') }}
-    </UButton>
   </div>
   </Teleport>
 </template>

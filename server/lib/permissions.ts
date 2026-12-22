@@ -78,7 +78,7 @@ export function actionFor(method: string, path: string, body?: unknown): Action 
     return 'admin';
   }
   if (/^\/api\/notifications\/channel\/?$/.test(path)) return 'admin';
-  if (/\/shared\/?$/.test(path)) return 'team';
+  if (/\/shared\/?$/.test(path) || /^\/api\/projects\/[^/]+\/maps\/default\/?$/.test(path)) return 'team';
   // Агенты определяют, что делает модель от имени роли: это управление командой (ADR-0033).
   if (/\/agents(\/|$)/.test(path)) return 'team';
   // Слияние (accept) — отдельное право `merge`: его можно отнять манифестом, не отнимая работу.

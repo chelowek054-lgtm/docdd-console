@@ -255,27 +255,28 @@ const activeGroup = computed(() => entries.value.find((entry): entry is Extract<
 function isActive(to: string): boolean {
   return to.split('?')[0] === route.path;
 }
+const mapsHeader = computed(() => /\/maps\/?$/.test(route.path));
 </script>
 
 <template>
   <div class="ds-page text-default" :class="route.meta.fitViewport ? 'flex h-dvh min-h-0 flex-col overflow-hidden' : 'min-h-screen'">
-    <header class="shrink-0 border-b border-default">
+    <header class="shrink-0 border-b border-default" :class="{ 'bg-elevated/40 shadow-xs': mapsHeader }">
       <!-- Одна строка (docs/04-ui.md, «Шапка — одна строка»): группы не переносятся;
            уже не помещаются — сворачиваются в «Меню». -->
-      <div class="ds-container flex flex-nowrap items-center gap-2 py-2">
-        <NuxtLink to="/" class="shrink-0 font-semibold whitespace-nowrap">{{ t('app.name') }}</NuxtLink>
+      <div class="ds-container @container/topbar flex flex-nowrap items-center gap-2 py-2">
+        <NuxtLink to="/" class="inline-flex shrink-0 items-center gap-2 font-semibold whitespace-nowrap"><UIcon v-if="mapsHeader" name="i-lucide-layers" class="size-5 text-primary" />{{ t('app.name') }}</NuxtLink>
 
-        <UDropdownMenu v-if="entries.length" :items="compactItems" :content="{ align: 'start' }" class="lg:hidden">
-          <UButton icon="i-lucide-menu" variant="ghost" color="neutral" size="sm" class="lg:hidden">{{ t('nav.menu') }}</UButton>
+        <UDropdownMenu v-if="entries.length" :items="compactItems" :content="{ align: 'start' }" :class="mapsHeader ? '@min-[76rem]/topbar:hidden' : 'lg:hidden'">
+          <UButton icon="i-lucide-menu" variant="ghost" color="neutral" size="sm" :class="mapsHeader ? '@min-[76rem]/topbar:hidden' : 'lg:hidden'">{{ t('nav.menu') }}</UButton>
         </UDropdownMenu>
 
-        <nav v-if="entries.length" class="hidden min-w-0 flex-nowrap items-center gap-0.5 lg:flex" :aria-label="t('app.name')">
+        <nav v-if="entries.length" class="hidden min-w-0 flex-nowrap items-center gap-0.5" :class="mapsHeader ? '@min-[76rem]/topbar:flex' : 'lg:flex'" :aria-label="t('app.name')">
           <template v-for="entry in entries" :key="entry.label">
             <UButton
               v-if="entry.kind === 'link'"
               :to="entry.to"
               :variant="isActive(entry.to) ? 'soft' : 'ghost'"
-              color="neutral"
+              :color="mapsHeader && isActive(entry.to) ? 'primary' : 'neutral'"
               size="sm"
               class="whitespace-nowrap"
             >
@@ -358,8 +359,8 @@ function isActive(to: string): boolean {
     </header>
 
     <!-- Вкладки группы: те же пункты, что в её меню, с учётом роли — у каждой группы одна строка. -->
-    <!-- Строка есть на каждом экране проекта, даже без вкладок: высота шапки не меняется, страница не прыгает. -->
-    <nav v-if="projectId && (!route.meta.fitViewport || activeGroup)" class="shrink-0 border-b border-default" :aria-label="activeGroup?.label ?? t('app.name')">
+    <!-- В разделе карт собственная навигация сразу под шапкой. -->
+    <nav v-if="projectId && !mapsHeader && (!route.meta.fitViewport || activeGroup)" class="shrink-0 border-b border-default" :aria-label="activeGroup?.label ?? t('app.name')">
       <Transition name="ds-tabs" mode="out-in"><div :key="activeGroup?.label ?? ''" class="ds-container flex min-h-11 flex-nowrap items-center gap-1 overflow-x-auto overflow-y-hidden py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <UButton
           v-for="link in activeGroup?.links ?? []"

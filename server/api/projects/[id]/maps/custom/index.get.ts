@@ -1,6 +1,8 @@
 import { defineEventHandler, getRouterParam } from 'h3';
 
 import { customDefinitions, customMapView, engineMaps, type CustomMapView } from '../../../../../lib/custom-maps';
+import { availableDefault } from '../../../../../lib/default-map';
+import { mapsV2Access } from '../../../../../utils/maps-v2-access';
 import { OutsideRootError, normalizeRoot } from '../../../../../lib/paths';
 import { WorkspaceError, readWorkspace } from '../../../../../lib/workspace';
 import { fail } from '../../../../../utils/http';
@@ -34,7 +36,10 @@ export default defineEventHandler(async (event) => {
       const entry = item as { id?: unknown; by?: unknown } | null;
       if (typeof entry?.id === 'string') owners[entry.id] = typeof entry.by === 'string' ? entry.by : null;
     }
-    return { definitions, problems, maps, engines: engineMaps(manifest, projectMap), owners };
+    const engines = engineMaps(manifest, projectMap);
+    const defaultMap = availableDefault(manifest.default_map, engines, definitions,
+      key => mapsV2Access(event, root).allows(key, 'read'));
+    return { definitions, problems, maps, engines, owners, defaultMap };
   } catch (error) {
     if (error instanceof WorkspaceError) {
       return fail(event, 422, error.code, error.message, error.detail);

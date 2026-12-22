@@ -1550,7 +1550,7 @@ updated: 2026-10-24
         "evidence": {
           "path": "app/components/CustomMapView.vue",
           "line": 24,
-          "fragment": "import { ancestors, depthOf } from '~~/server/lib/hierarchy'"
+          "fragment": "import { ancestors } from '~~/server/lib/hierarchy'"
         }
       },
       {
@@ -2135,7 +2135,7 @@ updated: 2026-10-24
         "evidence": {
           "path": "app/components/MapDepthBar.vue",
           "line": 5,
-          "fragment": "import { ancestors, maxDepth, type TreeNode } from '~~/serve"
+          "fragment": "import { ancestors, type TreeNode } from '~~/serve"
         }
       },
       {
@@ -3295,8 +3295,8 @@ updated: 2026-10-24
         "to": "server/lib/hierarchy.ts",
         "evidence": {
           "path": "app/pages/projects/[id]/maps.vue",
-          "line": 831,
-          "fragment": "import { ancestors, visibleAt, type Edge as HierarchyEdge, t"
+          "line": 800,
+          "fragment": "import { visibleAt, type Edge as HierarchyEdge, t"
         }
       },
       {
@@ -3304,7 +3304,7 @@ updated: 2026-10-24
         "to": "server/lib/custom-maps.ts",
         "evidence": {
           "path": "app/pages/projects/[id]/maps.vue",
-          "line": 1270,
+          "line": 1244,
           "fragment": "import type { CustomMapView as CustomMapContent } from '~~/s"
         }
       },
@@ -3313,7 +3313,7 @@ updated: 2026-10-24
         "to": "server/lib/types.ts",
         "evidence": {
           "path": "app/pages/projects/[id]/maps.vue",
-          "line": 1271,
+          "line": 1245,
           "fragment": "import type { CustomMapDefinition } from '~~/server/lib/type"
         }
       },

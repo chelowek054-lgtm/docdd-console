@@ -371,36 +371,9 @@ const allLayers = computed(() => {
 const LARGE_CODEMAP = 150;
 const isLargeCodemap = computed(() => (scopeCodemap.value?.modules.length ?? 0) > LARGE_CODEMAP);
 
-/** Самый маленький по числу модулей слой — с него начинают знакомство с крупной базой. */
-const smallestLayer = computed(() => {
-  const sizes = new Map<string, number>();
-  for (const item of scopeCodemap.value?.modules ?? []) {
-    const layer = layerOf(item);
-    sizes.set(layer, (sizes.get(layer) ?? 0) + 1);
-  }
-  return [...allLayers.value].sort((a, b) => (sizes.get(a) ?? 0) - (sizes.get(b) ?? 0))[0] ?? null;
-});
-
-/**
- * Чипы, скрытые явным кликом человека. Пусто — значит человек ещё не решал
- * сам: тогда решает `hiddenLayers` (ниже) — производное, не хранимое
- * состояние, чтобы отрисовка на сервере и на клиенте при гидратации совпала
- * до последнего байта (ref, наполненный сайд-эффектом в watch, до первой
- * отрисовки на клиенте успевал разойтись с тем, что уже отдал сервер).
- */
+// One level is already bounded. Only an explicit user filter may hide layers.
 const chosenHiddenLayers = ref<Set<string> | null>(null);
-
-/**
- * Слои кодовой базы — чипы над диаграммой. Клик изолирует: остаётся виден
- * только этот слой, повторный клик по нему же возвращает все. На крупной
- * базе детальный вид может начать с самого маленького слоя. Обзор групп
- * сворачивает все слои, чтобы показать границы всей кодовой базы.
- */
-const hiddenLayers = computed(() => {
-  if (chosenHiddenLayers.value) return chosenHiddenLayers.value;
-  if (route.query.view !== 'all' || !isLargeCodemap.value || !smallestLayer.value || groupFoldsChildren()) return new Set<string>();
-  return new Set(allLayers.value.filter((layer) => layer !== smallestLayer.value));
-});
+const hiddenLayers = computed(() => chosenHiddenLayers.value ?? new Set<string>());
 function toggleLayer(layer: string) {
   const isolated = hiddenLayers.value.size === allLayers.value.length - 1 && !hiddenLayers.value.has(layer);
   chosenHiddenLayers.value = isolated ? new Set() : new Set(allLayers.value.filter((item) => item !== layer));
@@ -711,9 +684,7 @@ const views = computed(() => {
 });
 
 // Ссылка с группой в адресе ведёт на её вкладку, а не на первую (docs/04-ui.md, «Группы кодовой карты»).
-const startTab = route.query['fgroup'] || route.query['fkind'] || route.query['fview']
-  ? 'dataflow'
-  : route.query['group'] || route.query['view'] ? 'codemap' : 'functional';
+const startTab = legacyMapTab(route.query);
 const shown = ref<'codemap' | 'dataflow' | 'userflow' | 'functional'>(startTab);
 const codeTab = ref<'inventory' | 'graph'>('graph');
 const current = computed(() => views.value.find((view) => view.key === shown.value));
@@ -812,15 +783,11 @@ function onEdgeClick(edge: MermaidEdge) {
 
 /** Глубина из адреса: уровень от корня (0 — верхние группы) и раскрытая на месте группа. */
 function depthParams(treeIds: ReadonlySet<string>, group = ''): { level: number; open: string | null } | null {
-  const wanted = String(route.query['depth'] ?? '');
   const rawOpen = String(route.query['open'] ?? '');
   const explicitOpen = treeIds.has(rawOpen) ? rawOpen : null;
-  const relative = !!wanted && !explicitOpen && treeIds.has(group);
-  const open = explicitOpen ?? (relative ? group : null);
-  const level = wanted === 'all' ? 99 : /^[1-9]\d*$/.test(wanted) ? Number(wanted) - (relative ? 0 : 1) : null;
-  if (level === null && open === null) return null;
-  // Внутри раскрытой группы уровень считается вниз от неё: меньше одного смысла нет.
-  return { level: open ? Math.max(level ?? 1, 1) : level ?? 0, open };
+  // Legacy depth/all links keep their group but cannot expand the whole tree.
+  const open = explicitOpen ?? (treeIds.has(group) ? group : null);
+  return open ? { level: 1, open } : null;
 }
 
 // --- глубина карт (ADR-0027, T-0095) ---
@@ -828,7 +795,7 @@ function depthParams(treeIds: ReadonlySet<string>, group = ''): { level: number;
 // Без вложенности или без ?depth=/?open= все три computed дают null, и экран
 // рисует прежние диаграммы (`?? ` в `views`).
 // eslint-disable-next-line import/first
-import { ancestors, visibleAt, type Edge as HierarchyEdge, type TreeNode } from '~~/server/lib/hierarchy';
+import { visibleAt, type Edge as HierarchyEdge, type TreeNode } from '~~/server/lib/hierarchy';
 // Отдельной строкой: строка импорта групп выше — свидетельство карт M-0080…M-0082.
 import { groupBoundary } from '~~/server/lib/groups';
 // eslint-disable-next-line import/first
@@ -1000,9 +967,7 @@ const codemapDepth = computed<DepthOutput | null>(() => {
   if (!tree) return null;
   if (!tree.nodes.length) return null;
   const groupIds = new Set(tree.nodes.map((node) => node.id));
-  const defaultScope = route.query.view === 'all' ? null : { level: openGroupId.value ? 1 : 0, open: openGroupId.value || null };
-  const params = depthParams(groupIds, openGroupId.value) ?? defaultScope;
-  if (!params) return null;
+  const params = depthParams(groupIds, openGroupId.value) ?? { level: 0, open: null };
   const modules = new Set(base.modules.map((item) => item.id));
   for (const edge of base.imports) { modules.add(edge.from); modules.add(edge.to); }
   const treeNodes = [
@@ -1010,7 +975,24 @@ const codemapDepth = computed<DepthOutput | null>(() => {
     ...[...new Set([...value.codemap.modules.map((node) => node.id), ...value.codemap.imports.flatMap(({ from, to }) => [from, to])])]
       .filter((id) => !groupIds.has(id)).map((id) => ({ id, parent: tree.groupOf(id) }))
   ];
-  const visible = (id: string) => visibleAt(id, treeNodes, params.open, params.level);
+  const parents = new Map(treeNodes.map(n => [n.id, n.parent]));
+  const representatives = new Map<string,string>();
+  const branch = new Set<string>();
+  for (let id = params.open; id && !branch.has(id); id = parents.get(id) ?? null) branch.add(id);
+  const visible = (id: string) => {
+    let node = id;
+    const path = new Set<string>();
+    while (!path.has(node)) {
+      const cached = representatives.get(node);
+      if (cached) { node = cached; break; }
+      path.add(node);
+      const parent = parents.get(node);
+      if (!parent || branch.has(parent)) break;
+      node = parent;
+    }
+    for (const part of path) representatives.set(part, node);
+    return node;
+  };
   const sizes = new Map<string, number>();
   for (const id of modules) sizes.set(visible(id), (sizes.get(visible(id)) ?? 0) + 1);
   const titles = new Map(tree.nodes.map((node) => [node.id, node]));
@@ -1018,6 +1000,7 @@ const codemapDepth = computed<DepthOutput | null>(() => {
   const folded = new Map<string, { from: string; to: string; count: number; evidence: MermaidEdge['evidence'] }>();
   const inside = underFn(params.open, treeNodes);
   for (const edge of value.codemap.imports) {
+    if (params.open && !inside(edge.from) && !inside(edge.to)) continue;
     if (!(modules.has(edge.from) && modules.has(edge.to)) &&
         !(params.open && (modules.has(edge.from) && !inside(edge.to) || modules.has(edge.to) && !inside(edge.from)))) continue;
     const from = visible(edge.from);
@@ -1090,8 +1073,7 @@ const dataflowDepth = computed<DepthOutput | null>(() => {
 const functionalDepth = computed<DepthOutput | null>(() => {
   const { capabilities: all, relations: allRelations } = functionalEffective.value;
   if (all.length <= 13 && !all.some((item) => item.parent)) return null;
-  const params = depthParams(new Set(all.map((item) => item.id)), capGroupId.value) ?? (route.query.capview === 'all' ? null : { level: capGroupId.value ? 1 : 0, open: capGroupId.value || null });
-  if (!params) return null;
+  const params = depthParams(new Set(all.map((item) => item.id)), String(route.query.capgroup ?? '')) ?? { level: 0, open: null };
   const views = capabilityViews(all, allRelations, coverage.value);
   const plan = planPredicate(all, { priority: planPriority.value, horizon: planHorizon.value });
   const filter = statusFilter.value;
@@ -1107,7 +1089,7 @@ const functionalDepth = computed<DepthOutput | null>(() => {
   if (kept.length === 0) return { text: '', details: {}, paths: {}, nodes: {}, edges: [], neighbors: {} };
   const hidden = new Set(hiddenKinds.value);
   const relations = allRelations.filter((relation) => !hidden.has(relation.type));
-  const explicit = typeof route.query.open === 'string' ? route.query.open : params.open;
+  const explicit = String(route.query.open ?? route.query.capgroup ?? params.open ?? '');
   const open = explicit && kept.some((item) => item.id === explicit) ? explicit : null;
   const overview = overviewAt(kept, relations, open, open ? Math.max(1, params.level) : params.level);
   const treeNodes = kept.map((item) => ({ id: item.id, parent: item.parent }));
@@ -1226,19 +1208,7 @@ function codemapTree(): ReturnType<typeof groupTree> | null {
   }
   return tree;
 }
-/** Лежит ли модуль под группой на любой глубине. */
-function underGroup(moduleId: string, groupId: string): boolean {
-  const tree = codemapTree();
-  if (!tree) return false;
-  const nodes = tree.nodes.map((node) => ({ id: node.id, parent: node.parent }));
-  const own = tree.groupOf(moduleId);
-  return own === groupId || ancestors(own, nodes).includes(groupId);
-}
 
-/** Открытая группа рисуется своими подгруппами, а не модулями: слои тогда прятать незачем. */
-function groupFoldsChildren(): boolean {
-  return codemapMode.value === 'group' && !!codemapTree()?.nodes.some((node) => node.parent === openGroupId.value);
-}
 /** В адресе — вложенная объявленная группа (у верхней свой путь через `grouping`). */
 function nestedGroupAsked(): boolean {
   const asked = String(route.query['group'] ?? '');
@@ -1249,7 +1219,9 @@ const isTreeGroup = (id: string) => !!codemapTree()?.nodes.some((node) => node.i
 function nestedScope<M extends { id: string }, I extends { from: string; to: string }>(
   codemap: { modules: M[]; imports: I[] }, groupId: string
 ): { modules: M[]; imports: I[] } {
-  const inside = new Set(codemap.modules.filter((item) => underGroup(item.id, groupId)).map((item) => item.id));
+  const tree = codemapTree();
+  const belongs = underFn(groupId, tree?.nodes ?? []);
+  const inside = new Set(codemap.modules.filter((item) => tree && belongs(tree.groupOf(item.id))).map((item) => item.id));
   return {
     modules: codemap.modules.filter((item) => inside.has(item.id)),
     imports: codemap.imports.filter((edge) => inside.has(edge.from) && inside.has(edge.to))
@@ -1258,6 +1230,7 @@ function nestedScope<M extends { id: string }, I extends { from: string; to: str
 
 
 type CustomMapsResponse = {
+  defaultMap?: string | null;
   definitions: CustomMapDefinition[];
   problems: string[];
   maps: Record<string, CustomMapContent>;
@@ -1324,10 +1297,10 @@ const customCurrent = computed(() => customMaps.value.definitions.find((item) =>
 const asideShown = computed(() => Boolean(customCurrent.value) || requiredShown.value !== null);
 /** Четыре обязательные карты — первым рядом (A-0010, R-0140); у каждой свой вопрос. */
 const requiredTabs = computed(() => [
-  { key: 'functional', title: t('maps.v.functional'), active: !asideShown.value && shown.value === 'functional', open: () => { shown.value = 'functional'; customShown.value = null; } },
-  { key: 'domain', title: t('maps.v.domain'), active: requiredShown.value === 'domain', open: () => { requiredShown.value = 'domain'; } },
-  { key: 'sysdesign', title: t('maps.v.sysdesign'), active: requiredShown.value === 'sysdesign', open: () => { requiredShown.value = 'sysdesign'; } },
-  { key: 'codemap', title: t('maps.v.codemap'), active: !asideShown.value && shown.value === 'codemap', open: () => { codeTab.value = 'graph'; shown.value = 'codemap'; customShown.value = null; } }
+  { key: 'functional', title: t('maps.v.functional'), active: !asideShown.value && shown.value === 'functional' },
+  { key: 'domain', title: t('maps.v.domain'), active: requiredShown.value === 'domain' },
+  { key: 'sysdesign', title: t('maps.v.sysdesign'), active: requiredShown.value === 'sysdesign' },
+  { key: 'codemap', title: t('maps.v.codemap'), active: !asideShown.value && shown.value === 'codemap' }
 ]);
 
 /** Открытая рабочая карта, которую этот человек вправе удалить (ADR-0036): создатель или администратор. */
@@ -1411,24 +1384,121 @@ const workingTabs = computed(() => [
   ...views.value.filter((view) => view.key !== 'functional' && view.key !== 'codemap').map((view) => ({ label: view.title, value: `engine:${view.key}`, badge: view.count })),
   ...customMaps.value.definitions.map((item) => ({ label: item.title, value: item.id, badge: customMaps.value.maps[item.id]?.nodes.length ?? 0 }))
 ]);
-function pickWorking(value: string | number) {
-  const key = String(value);
-  if (key.startsWith('engine:')) { shown.value = key.slice(7) as typeof shown.value; customShown.value = null; }
-  else customShown.value = key || null;
-}
 watch(views, (list) => {
   const first = list[0];
   if (first && !list.some((view) => view.key === shown.value)) shown.value = first.key as typeof shown.value;
 });
+
+type Catalog = {
+  maps: { id: string; title: string; kind: import('~~/server/lib/maps-v2/infrastructure/files').MapV2Revision['kind'] }[];
+  canCreate: boolean;
+  canEditTemplate: boolean;
+};
+const { data: catalog, error: catalogError, status: catalogStatus, refresh: refreshCatalog } = useFetch<Catalog>(
+  () => `/api/projects/${encodeURIComponent(projectId.value)}/maps-v2`, { immediate: !strategic }
+);
+const modern = computed(() => !strategic && mapSource(route.query) === 'v2');
+const selectedV2 = computed(() => route.query.map ?? catalog.value?.maps.find(item => item.kind === 'strategic')?.id ?? catalog.value?.maps[0]?.id);
+watch(() => modern.value ? null : legacyMapTab(route.query), tab => {
+  if (tab) shown.value = tab;
+  if (tab === 'codemap') codeTab.value = 'graph';
+});
+
+if (!strategic) provide('mapsToolbarSize', mapControlSize);
+const basicIcons: Record<string, string> = {
+  functional: 'i-lucide-compass', domain: 'i-lucide-boxes', sysdesign: 'i-lucide-network', codemap: 'i-lucide-code-xml'
+};
+const navigation = computed(() => mapNavigation(requiredTabs.value.map(tab => tab.title), [
+  ...workingTabs.value.map(item => ({
+    label: item.label,
+    key: item.value.startsWith('engine:') ? item.value : `custom:${item.value}`,
+    modern: false,
+    active: !modern.value && item.value === (customShown.value ?? (requiredShown.value ? '' : `engine:${shown.value}`)),
+    to: { query: { source: 'legacy', ...(item.value.startsWith('engine:') ? { tab: item.value.slice(7) } : { cmap: item.value }) } }
+  })),
+  ...(catalog.value?.maps ?? []).map(item => ({
+    label: item.title,
+    key: `v2:${item.id}`,
+    modern: true,
+    active: modern.value && selectedV2.value === item.id,
+    to: { query: { map: item.id } }
+  }))
+]));
+
+const startOptions = computed(() => [
+  ...requiredTabs.value.map(tab => ({ label: tab.title, key: `base:${tab.key}` })),
+  ...navigation.value.items
+]);
+const startKey = computed(() => startOptions.value.find(item => item.key === customMaps.value.defaultMap)?.key ?? 'base:functional');
+const savingStart = ref(false);
+const startError = ref('');
+async function setStart(key: string) {
+  if (savingStart.value) return;
+  savingStart.value = true;
+  startError.value = '';
+  try {
+    await $fetch(`/api/projects/${encodeURIComponent(projectId.value)}/maps/default`, {
+      method: 'PUT', body: { value: key === 'base:functional' ? null : key }
+    });
+    await refreshCustom();
+  } catch {
+    startError.value = 'Не удалось сохранить стартовую карту. Проверьте права и доступность карты.';
+  } finally {
+    savingStart.value = false;
+  }
+}
+const startMenu = computed(() => startOptions.value.map(item => ({
+  label: item.label,
+  icon: item.key === startKey.value ? 'i-lucide-check' : 'i-lucide-map',
+  onSelect: () => setStart(item.key)
+})));
+onMounted(() => {
+  if (strategic) return;
+  watch(() => startMapQuery(route.query, customMaps.value.defaultMap, catalog.value?.maps.map(map => map.id) ?? []), query => {
+    if (query && !savingStart.value) void router.replace({ query, hash: route.hash });
+  }, { immediate: true });
+});
 </script>
 
 <template>
-  <div class="space-y-5">
+  <div :class="strategic ? 'space-y-5' : 'maps-page space-y-3'">
+    <template v-if="!strategic">
+      <div class="flex min-w-0 items-center gap-2">
+        <nav aria-label="Карты проекта" class="map-strip flex flex-1 min-w-0 max-w-full flex-nowrap items-center gap-1.5 overflow-x-auto overflow-y-hidden px-1 py-2">
+          <UButton v-for="tab in requiredTabs" :key="tab.key" :data-required-map="tab.key" class="shrink-0 whitespace-nowrap rounded-lg" v-bind="mapButtonProps"
+            :icon="basicIcons[tab.key]" :color="!modern && tab.active ? 'primary' : 'neutral'"
+            :to="{ query: { source: 'legacy', ...(['domain', 'sysdesign'].includes(tab.key) ? { rmap: tab.key } : { tab: tab.key }) } }"
+            :variant="!modern && tab.active ? 'solid' : 'soft'">{{ tab.title }}</UButton>
+          <UDropdownMenu v-if="navigation.collapsed" :items="navigation.items" :content="{ align: 'end' }">
+            <UButton v-bind="mapButtonProps" class="shrink-0 whitespace-nowrap rounded-lg" trailing-icon="i-lucide-chevron-down"
+              :variant="navigation.selected ? 'solid' : 'outline'">
+              Ещё {{ navigation.items.length }}
+              <span v-if="navigation.selected" class="max-w-56 truncate">· {{ navigation.selected }}</span>
+            </UButton>
+          </UDropdownMenu>
+          <template v-else>
+            <UButton v-for="item in navigation.items" :key="JSON.stringify(item.to.query)" class="shrink-0 whitespace-nowrap rounded-lg" v-bind="mapButtonProps"
+              :color="item.active ? 'primary' : 'neutral'" :to="item.to" :variant="item.active ? 'solid' : 'ghost'">{{ item.label }}</UButton>
+          </template>
+        </nav>
+        <UDropdownMenu v-if="allowed('team').allowed && customData && !('error' in customData)" :items="startMenu" :content="{ align: 'end' }">
+          <UButton v-bind="mapButtonProps" color="neutral" variant="outline" icon="i-lucide-house" class="shrink-0"
+            :loading="savingStart" aria-label="Стартовая карта проекта" title="Стартовая карта проекта">
+            <span class="hidden lg:inline">Стартовая карта</span>
+          </UButton>
+        </UDropdownMenu>
+      </div>
+      <p v-if="startError" role="alert" class="text-sm text-error">{{ startError }}</p>
+      <p v-if="catalogError" role="alert">Не удалось загрузить карты V2. <UButton variant="link" @click="refreshCatalog()">Повторить</UButton></p>
+    </template>
+    <p v-if="!strategic && catalogStatus === 'pending' && !catalog">Загрузка карт…</p>
+    <MapsV2Workspace v-if="!strategic && catalog" :key="projectId" :modern="modern" :catalog="catalog" :refresh="refreshCatalog" />
+    <template v-if="!modern && (strategic || catalog || catalogStatus !== 'pending')">
     <ProjectFailure v-if="failure" :failure="failure" />
 
     <template v-else>
       <div class="flex flex-wrap items-center gap-3">
-        <h1 v-if="!strategic" class="text-xl font-semibold">{{ t('maps.title') }}</h1>
+
         <p v-if="map" class="text-sm text-muted">
           {{ t('t83.m2.m.byMaps', { maps: tn('t83.m2.pl.mapsOf', map.from.length) }) }}
         </p>
@@ -1542,32 +1612,11 @@ watch(views, (list) => {
 
       </p>
 
-      <!-- Пользовательские карты от общей картины не зависят (docs/adr/0028-custom-maps.md):
-           их вкладки и «Новая карта» видны и тогда, когда подтверждённых карт нет. -->
-      <!-- Все карты — одной строкой с прокруткой: встроенные (плашки), затем
-           пользовательские (подчёркнутые) и «Новая карта». Вид разный нарочно:
-           встроенные заданы консолью, свои — проектом. -->
-      <div v-if="!strategic" class="ds-scroll flex flex-nowrap items-center gap-3 overflow-x-auto pb-2">
-        <!-- Две категории (ADR-0035): стратегическая карта — одна, плашкой; все остальные — одним рядом,
-             одинаково: шаблон с движком и своя карта для человека не различаются. -->
-        <!-- Обязательные четыре (A-0010) — всегда, даже пустые: пустая — тоже ответ, и вкладка его покажет. -->
-        <UButton
-          v-for="tab in requiredTabs"
-          :key="tab.key"
-          class="shrink-0"
-          :data-required-map="tab.key"
-          :variant="tab.active ? 'solid' : 'soft'"
-          @click="tab.open"
-        >{{ tab.title }}</UButton>
-        <UTabs
-          v-if="workingTabs.length"
-          :model-value="customShown ?? (requiredShown || shown === 'functional' || shown === 'codemap' ? '' : `engine:${shown}`)"
-          variant="link"
-          :items="workingTabs"
-          :ui="{ root: 'w-auto shrink-0', list: 'w-auto' }"
-          @update:model-value="pickWorking"
-        />
-        <UButton class="shrink-0" icon="i-lucide-plus" size="sm" variant="soft" :label="t('maps.newMap')" @click="customFormOpen = true" />
+      <UAlert v-if="!strategic && catalog && !catalogError" color="info" variant="subtle"
+        title="Для работы с предложениями V2 обновите карты до версии 2"
+        description="Попросите LLM помочь с переносом. Текущую карту можно продолжать использовать." />
+      <div v-if="!strategic" class="flex flex-wrap items-center gap-3">
+        <UButton class="shrink-0" icon="i-lucide-plus" size="sm" variant="soft" label="Создать в прежнем формате" @click="customFormOpen = true" />
         <UButton v-if="deletable" class="shrink-0" icon="i-lucide-trash-2" size="sm" color="error" variant="ghost" :label="t('maps.del.button')" @click="deleteMap" />
       </div>
       <p v-for="problem in customMaps.problems" :key="problem" class="text-sm text-warning">{{ problem }}</p>
@@ -1941,7 +1990,7 @@ watch(views, (list) => {
                     @select="onNodeClick" @open="onNodeDblClick"
                     @clear="onBackgroundClick" @relation="onEdgeClick"
                   >
-                    <template #navigation><MapDepthBar standard kind="functional" :capabilities="functionalEffective.capabilities" /></template>
+                    <template #navigation><MapDepthBar standard kind="functional" :tree="boundedMapLevels(functionalEffective.capabilities, (id, title, parent) => ({ id, title, parent }))" /></template>
                   </ProjectedMapGraph>
                 </template>
               </template>
@@ -1976,7 +2025,7 @@ watch(views, (list) => {
                     @clear="onBackgroundClick" @relation="onEdgeClick"
                   >
                     <template v-if="shown === 'codemap'" #navigation>
-                      <MapDepthBar standard kind="codemap" :modules="map.codemap.modules" :imports="map.codemap.imports" :groups="map.codemap.groups" />
+                      <MapDepthBar standard kind="codemap" :tree="codemapTree()?.nodes ?? []" />
                     </template>
                   </ProjectedMapGraph>
             </template>
@@ -2001,5 +2050,45 @@ watch(views, (list) => {
         </div>
       </template>
     </template>
+    </template>
   </div>
 </template>
+
+<style scoped>
+.maps-page :deep(form h2),
+.maps-page :deep(form h3) {
+  font-size: var(--ds-font-body);
+  line-height: var(--ds-line-body);
+  font-weight: var(--ds-weight-title);
+}
+
+.maps-page :deep(.map-summary) {
+  cursor: pointer;
+  padding: var(--ds-space-xs) var(--ds-space-sm);
+  border-radius: var(--ds-radius-sm);
+  font-size: var(--ds-font-caption);
+  line-height: calc(var(--ds-space-md) + var(--ds-space-sm));
+  font-weight: var(--ds-weight-lead);
+}
+.maps-page :deep(.map-summary:hover) { background: var(--ui-bg-elevated); }
+
+.map-strip {
+  scrollbar-color: var(--ui-text-muted) transparent;
+  scrollbar-width: thin;
+}
+
+@supports selector(::-webkit-scrollbar) {
+  .map-strip {
+    scrollbar-color: auto;
+    scrollbar-width: auto;
+  }
+  .map-strip::-webkit-scrollbar { height: 0.25rem; width: 0; }
+  .map-strip::-webkit-scrollbar-button,
+  .map-strip::-webkit-scrollbar-corner { display: none; }
+  .map-strip::-webkit-scrollbar-track { background: transparent; }
+  .map-strip::-webkit-scrollbar-thumb {
+    background: var(--ui-text-muted);
+    border-radius: 1rem;
+  }
+}
+</style>

@@ -85,7 +85,6 @@ const KIND_COLOR: Record<string, 'primary' | 'neutral' | 'info'> = { core: 'prim
           <div class="min-w-0 flex-1">
             <p v-if="selected.id !== 'context:' + tree.context.id" class="font-medium">{{ tree.context.title ?? tree.context.id }}</p>
             <p v-if="tree.context.summary && selected.id !== 'context:' + tree.context.id" class="text-xs text-muted">{{ tree.context.summary }}</p>
-            <button v-if="tree.context.root" type="button" class="break-all text-left font-mono text-xs underline" title="Скопировать путь" @click="copyPath(tree.context.root)">{{ tree.context.root }} ⧉</button>
           </div>
           <UBadge v-if="tree.context.kind" :color="KIND_COLOR[tree.context.kind] ?? 'neutral'" variant="soft" size="sm">{{ t(`dm.kind.${tree.context.kind}`) }}</UBadge>
         </div>
@@ -95,9 +94,9 @@ const KIND_COLOR: Record<string, 'primary' | 'neutral' | 'info'> = { core: 'prim
         </div>
 
         <div v-if="tree.context.language?.length">
-          <p class="text-xs font-medium text-muted">{{ t('dm.language') }}</p>
-          <ul class="text-sm">
-            <li v-for="term in tree.context.language" :key="term.term">
+          <p class="mb-2 text-base font-semibold">{{ t('dm.language') }}</p>
+          <ul class="space-y-2 text-sm">
+            <li v-for="term in tree.context.language" :key="term.term" class="flex flex-wrap items-baseline justify-between gap-1">
               <span class="font-medium">{{ term.term }}</span><span v-if="term.meaning" class="text-muted"> — {{ term.meaning }}</span>
               <code v-if="term.code" class="ml-2 rounded bg-accented px-1 text-xs">{{ term.code }}</code>
             </li>
@@ -115,8 +114,9 @@ const KIND_COLOR: Record<string, 'primary' | 'neutral' | 'info'> = { core: 'prim
           </p>
         </div>
 
-        <details v-if="tree.layers.length" class="text-sm">
-          <summary class="cursor-pointer text-muted">{{ t('dm.code', { n: tree.files }) }}</summary>
+        <details v-if="tree.layers.length || tree.context.root" class="text-sm">
+          <summary class="cursor-pointer font-semibold">{{ t('dm.code', { n: tree.files }) }}</summary>
+          <button v-if="tree.context.root" type="button" class="mt-2 break-all text-left font-mono text-xs underline" title="Скопировать путь" @click="copyPath(tree.context.root)">{{ tree.context.root }} ⧉</button>
           <ul class="mt-2 space-y-1">
             <li v-for="layer in tree.layers" :key="layer.layer">
               <details>

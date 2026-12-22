@@ -2,10 +2,8 @@
 defineProps<{
   title: string;
   trail: readonly { id: string; title: string }[];
-  maxDepth: number;
-  depth: number;
 }>();
-defineEmits<{ enter: [id?: string]; 'update:depth': [depth: number] }>();
+defineEmits<{ enter: [id?: string] }>();
 const { t } = useT();
 </script>
 
@@ -20,11 +18,5 @@ const { t } = useT();
       <span v-else class="text-sm font-medium" aria-current="location">{{ item.title }}</span>
     </template>
     <UBadge variant="subtle" color="neutral">{{ t('mapGraph.currentLevel', { n: trail.length + 1 }) }}</UBadge>
-    <label v-if="maxDepth > 1" class="ml-2 flex items-center gap-2 text-sm">{{ t('mapGraph.visibleLevels') }}
-      <select :value="depth" class="rounded border border-default bg-default px-2 py-1"
-        @change="$emit('update:depth', Number(($event.target as HTMLSelectElement).value))">
-        <option v-for="level in maxDepth" :key="level" :value="level">{{ level }}</option>
-      </select>
-    </label>
   </nav>
 </template>

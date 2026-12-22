@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { cardRoutes, expandedCards, CARD_EXTRA } from '~/utils/map-card-layout';
+import { cardRoutes, expandedCards, freeMapPassage, CARD_EXTRA } from '~/utils/map-card-layout';
+import { displaceMapNodes } from '~/utils/map-presentation';
 import { Controls } from '@vue-flow/controls';
 import { BaseEdge, Handle, MarkerType, Position, VueFlow, useVueFlow } from '@vue-flow/core';
 import ELK from 'elkjs/lib/elk.bundled.js';
@@ -68,6 +69,16 @@ function toggleFullscreen() {
   }
 }
 function exitOnEscape(event: KeyboardEvent) {
+  if (event.key === 'Escape' && (cardDrag || drag)) {
+    event.preventDefault();
+    cancelCardDrag();
+    if (drag) {
+      placed.value = drag.original;
+      suppressFrameClick = drag.moved;
+      drag = undefined;
+    }
+    return;
+  }
   if (event.key === 'Escape' && (selectedNode.value || link.value)) {
     emit('clear');
     dismissInspector();
@@ -120,7 +131,6 @@ const open = computed(() => {
   const id = route.query[groupKey.value];
   return typeof id === 'string' && browseNodes.value.some((node) => node.id === id) ? id : undefined;
 });
-const depth = ref(1);
 const legacyStorageKey = computed(() => JSON.stringify(['docdd-map-layout', route.params.id, props.viewId ?? props.template, open.value, scope.value.level]));
 const projectId = computed(() => String(route.params.id ?? ''));
 const logicalMap = computed(() => props.mapId ?? props.template);
@@ -149,23 +159,51 @@ function saveLayout(layout: ReturnType<typeof readLayout>) {
     // The current view still works without browser storage.
   }
 }
-function savePosition(node: { id: string; position: NodePosition }) {
-  const previous = placed.value;
-  const original = previous.find(n => n.id === node.id);
-  const visual = displayed.value.find(n => n.id === node.id);
-  if (original && visual) node = { ...node, position: { x: node.position.x, y: node.position.y - (visual.position.y - original.position.y) } };
-  const next = previous.map((item) => item.id === node.id ? { ...item, position: node.position } : item);
-  storePositions(frameCollision(frameNodes.value, next, externalNodes.value) ? [...previous] : next);
+let movingIds = new Set<string>();
+let cardDrag: { original: FlowNode[]; offsets: Map<string, NodePosition> } | undefined;
+function startCardDrag() {
+  const offsets = new Map<string, NodePosition>();
+  displayed.value.forEach((card, i) => {
+    const base = placed.value[i]!.position;
+    offsets.set(card.id, { x: card.position.x - base.x, y: card.position.y - base.y });
+  });
+  cardDrag = { original: placed.value, offsets };
+}
+function moveCards(nodes: { id: string; position: NodePosition }[], finish = false) {
+  const gesture = cardDrag;
+  if (!gesture) {
+    // Vue Flow can still emit a final position after Escape.
+    if (finish) placed.value = [...placed.value];
+    return;
+  }
+  const targets = new Map(nodes.map(node => [node.id, { ...node.position }]));
+  const next = placed.value.map(item => {
+    const target = targets.get(item.id);
+    const offset = gesture.offsets.get(item.id);
+    if (!target || !offset) return item;
+    return { ...item, position: { x: target.x - offset.x, y: target.y - offset.y } };
+  });
+  movingIds = new Set(targets.keys());
+  placed.value = displaceMapNodes(frameNodes.value, next, externalNodes.value, movingIds);
+  if (finish) {
+    cardDrag = undefined;
+    storePositions(clearPassage(movingIds));
+  }
+}
+function cancelCardDrag() {
+  if (cardDrag) placed.value = cardDrag.original;
+  cardDrag = undefined;
 }
 let manualZoom = false;
 function fitCards() {
   const box = fullscreenRoot.value?.querySelector('.vue-flow')?.getBoundingClientRect();
   if (!box || !displayed.value.length || !box.width || !box.height) return;
-  const cards = displayed.value;
-  const left = Math.min(...cards.map(n => n.position.x), ...frames.value.map(f => f.left));
-  const top = Math.min(...cards.map(n => n.position.y), ...frames.value.map(f => f.top));
-  const right = Math.max(...cards.map(n => n.position.x + 240), ...frames.value.map(f => f.right));
-  const bottom = Math.max(...cards.map(n => n.position.y + 84 + (expanded.value.has(n.id) ? CARD_EXTRA : 0)), ...frames.value.map(f => f.bottom));
+  const cards = targetCards.value;
+  const bounds = mapFrames(frameNodes.value, cards, externalNodes.value, expanded.value);
+  const left = Math.min(...cards.map(n => n.position.x), ...bounds.map(f => f.left));
+  const top = Math.min(...cards.map(n => n.position.y), ...bounds.map(f => f.top));
+  const right = Math.max(...cards.map(n => n.position.x + 240), ...bounds.map(f => f.right));
+  const bottom = Math.max(...cards.map(n => n.position.y + 84 + (expanded.value.has(n.id) ? CARD_EXTRA : 0)), ...bounds.map(f => f.bottom));
   const zoom = Math.max(0.1, Math.min(1.45, (box.width - 44) / (right - left), (box.height - 44) / (bottom - top)));
   manualZoom = false;
   void setViewport({ x: (box.width - (left + right) * zoom) / 2, y: (box.height - (top + bottom) * zoom) / 2, zoom });
@@ -176,7 +214,7 @@ function restoreViewport() {
   else fitCards();
 }
 const indicators = computed(() => props.projected ? props.indicators ?? {} : Object.fromEntries(scope.value.groups));
-const scope = computed(() => mapScope(browseNodes.value, props.edges, open.value, depth.value));
+const scope = computed(() => mapScope(browseNodes.value, props.edges, open.value));
 const trail = computed(() => scope.value.path.map((node) => ({ id: node.id, title: node.title ?? node.id })));
 const orphanCount = computed(() => props.projected ? 0 : isolatedMapNodes(props.nodes, props.edges).size);
 const selectedNode = ref<string>();
@@ -199,7 +237,6 @@ watch([open, () => scope.value.level, () => props.viewId, () => route.query.dept
 });
 function enter(id?: string) {
   clearSelection();
-  depth.value = 1;
   void router.push({ query: { ...route.query, [groupKey.value]: id } });
 }
 function pickNode(id: string) {
@@ -253,10 +290,7 @@ const relations = computed(() => props.projected
   : scope.value.edges);
 const hiddenLevels = ref<number[]>([]);
 const hiddenTypes = ref<string[]>([]);
-const projectedDepth = computed(() => {
-  const depth = String(route.query.depth ?? route.query.cdepth ?? '');
-  return Number(depth) || (props.frameTitle ? 2 : 1);
-});
+const projectedDepth = computed(() => props.frameTitle ? 2 : 1);
 const linkLevel = (edge: FlowRelation) => props.projected
   ? (props.indicators?.[edge.from]?.children && props.indicators?.[edge.to]?.children ? 1 : projectedDepth.value)
   : relationLevel(edge, scope.value.nodeDepths);
@@ -330,7 +364,42 @@ watch(storageKey, (key, previous) => {
   expansions.set(previous, expanded.value);
   expanded.value = expansions.get(key) ?? new Set<string>();
 });
-const displayed = computed(() => expandedCards(placed.value, expanded.value));
+const targetCards = computed(() => {
+  const cards = expandedCards(placed.value, expanded.value);
+  if (!expanded.value.size || !frameNodes.value.some(node => node.parent)) return cards;
+  return displaceMapNodes(frameNodes.value, cards, externalNodes.value, expanded.value, expanded.value);
+});
+const animated = shallowRef<FlowNode[]>();
+const displayed = computed(() => animated.value ?? targetCards.value);
+let motion = 0;
+function stopMotion() {
+  cancelAnimationFrame(motion);
+  animated.value = undefined;
+}
+onBeforeUnmount(stopMotion);
+watch(targetCards, (cards, previous) => {
+  const from = animated.value ?? previous;
+  stopMotion();
+  const fixed = drag?.members ?? movingIds;
+  movingIds = new Set();
+  if (!from.length || cards.length !== from.length || cards.some((n, i) => n.id !== from[i]?.id) ||
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (cards.every((n,i) => fixed.has(n.id) ||
+      (n.position.x === from[i]!.position.x && n.position.y === from[i]!.position.y))) return;
+  const started = performance.now();
+  const duration = drag || cardDrag ? 80 : 155;
+  function tick(now: number) {
+    const remaining = Math.max(0, 1 - Math.max(0, now - started) / duration) ** 3;
+    if (!remaining) { animated.value = undefined; return; }
+    animated.value = cards.map((node, i) => {
+      if (fixed.has(node.id)) return node;
+      const a = from[i]!.position, b = node.position;
+      return { ...node, position: { x: b.x + (a.x - b.x) * remaining, y: b.y + (a.y - b.y) * remaining } };
+    });
+    motion = requestAnimationFrame(tick);
+  }
+  tick(started + (drag || cardDrag ? 10 : 0));
+});
 function toggleCard(id: string) {
   if (expanded.value.has(id)) expanded.value.delete(id);
   else expanded.value.add(id);
@@ -355,7 +424,18 @@ watch([selectedNode, selectedEdge, fullscreen], ([id]) => {
   }));
 });
 const frameNodes = computed(() => {
-  if (props.frameHierarchy) return props.frameHierarchy;
+  if (props.frameHierarchy) {
+    const index = new Map(props.frameHierarchy.map(n => [n.id, n]));
+    const keep = new Set<string>();
+    for (const card of props.nodes) {
+      let node = index.get(card.id);
+      while (node && !keep.has(node.id)) {
+        keep.add(node.id);
+        node = node.parent && !node.external ? index.get(node.parent) : undefined;
+      }
+    }
+    return props.frameHierarchy.filter(n => keep.has(n.id));
+  }
   if (!props.frameTitle) return browseNodes.value.map((node) => {
     if (node.id !== open.value) return node;
     const root = { ...node };
@@ -366,7 +446,7 @@ const frameNodes = computed(() => {
   return [{ id: frameId, title: props.frameTitle }, ...props.nodes.map((node) => ({ ...node, parent: frameId }))];
 });
 const externalNodes = computed(() => props.frameHierarchy
-  ? new Set(props.frameHierarchy.filter((node) => node.external).map((node) => node.id))
+  ? new Set(frameNodes.value.filter((node) => 'external' in node && node.external).map((node) => node.id))
   : props.frameTitle ? new Set(Object.keys(props.indicators ?? {}).filter((id) => props.indicators?.[id]?.muted))
     : scope.value.outside);
 const frames = computed(() => mapFrames(frameNodes.value, displayed.value, externalNodes.value, expanded.value)
@@ -423,18 +503,28 @@ function moveFrameDrag(event: PointerEvent) {
   if (!drag.moved && Math.hypot(dx, dy) < 4) return;
   drag.moved = true;
   const zoom = flowViewport.value.zoom;
-  placed.value = original.map((node) => members.has(node.id) ? {
+  const next = original.map((node) => members.has(node.id) ? {
     ...node, position: { x: node.position.x + dx / zoom, y: node.position.y + dy / zoom }
   } : node);
+  placed.value = displaceMapNodes(frameNodes.value, next, externalNodes.value, members);
 }
 function endFrameDrag(event: PointerEvent) {
   if (!drag || event.pointerId !== drag.pointer) return;
-  const { original, moved } = drag;
+  const { original, moved, members } = drag;
   drag = undefined;
   suppressFrameClick = moved;
   if (!moved) return;
   if (event.type !== 'pointerup' || frameCollision(frameNodes.value, placed.value, externalNodes.value)) placed.value = original;
-  else storePositions(placed.value);
+  else storePositions(clearPassage(members));
+}
+function clearPassage(fixed: ReadonlySet<string>) {
+  const bounds = mapFrames(frameNodes.value, placed.value, externalNodes.value);
+  return freeMapPassage(placed.value, lines.value, fixed, bounds.map(frameEndpoint), next =>
+    !frameCollision(frameNodes.value, next, externalNodes.value) &&
+    mapFrames(frameNodes.value, next, externalNodes.value).every((f,i) => {
+      const old = bounds[i];
+      return old && f.left === old.left && f.right === old.right && f.top === old.top && f.bottom === old.bottom;
+    }));
 }
 // Vue Flow merges state by ID. A frame must never lend its dimensions or pointer policy to a card.
 const frameKeys = computed(() => {
@@ -458,17 +548,20 @@ const canvasNodes = computed(() => [
 const arrange = (nodes: FlowNode[], balanceOverview: boolean) =>
   spaceMapGroups(frameNodes.value, nodes, externalNodes.value, fullLines.value, balanceOverview,
     props.notation ? { x: 120, y: 48 } : undefined);
+const priorSides = new Map<string,string>();
+watch(storageKey, () => priorSides.clear());
 const edges = computed(() => {
   const routed = lines.value.map(line => ({
     ...line, from: frameKeys.value.get(line.from) ?? line.from, to: frameKeys.value.get(line.to) ?? line.to
   }));
-  const routeLine = cardRoutes(canvasNodes.value, routed, expanded.value);
+  const moving = !!(drag || cardDrag || animated.value);
+  const routeLine = cardRoutes(canvasNodes.value, routed, expanded.value, moving ? priorSides : new Map(), moving, shapes.value);
   const nodes = new Map(canvasNodes.value.map((node) => [node.id, node]));
   return routed.flatMap((line) => {
     const a = nodes.get(line.from), b = nodes.get(line.to);
     if (!a || !b) return [];
     const { sourceHandle, targetHandle } = mapLinePorts(a, b);
-    const { width, opacity } = mapLinkAppearance(line.level, false);
+    const { width, opacity } = mapLinkAppearance(line.level, a.type === 'frame' || b.type === 'frame');
     const active = selectedNode.value === line.from || selectedNode.value === line.to;
     const stroke = active ? 'var(--ds-color-accent-text)' : `color-mix(in srgb, var(--ui-text) ${opacity * 100}%, transparent)`;
     const marker = { type: MarkerType.ArrowClosed, color: stroke, width: 8, height: 8, markerUnits: 'userSpaceOnUse' as const };
@@ -489,6 +582,22 @@ const edges = computed(() => {
       ...(label ? { label } : {})
     }];
   });
+});
+const visiblePorts = computed(() => {
+  const result = new Map<string, { top: number; left: number }[]>();
+  const positions = new Map(canvasNodes.value.map(node => [node.id, node.position]));
+  function add(id: string, x: number, y: number) {
+    const origin = positions.get(id);
+    if (origin === undefined) return;
+    const ports = result.get(id) ?? [];
+    ports.push({ top: y - origin.y, left: x - origin.x });
+    result.set(id, ports);
+  }
+  for (const edge of edges.value) {
+    add(edge.source, edge.data.x1, edge.data.y1);
+    add(edge.target, edge.data.x2, edge.data.y2);
+  }
+  return result;
 });
 function downloadSvg() {
   const blob = new Blob([mapSvg(displayed.value, lines.value, frames.value, standard.value, mode.value === 'dark', expanded.value)], { type: 'image/svg+xml' });
@@ -511,10 +620,17 @@ watch([graph, resetVersion, storageKey, sharedPositions], async ([value], _, onC
   onCleanup(() => { current = false; });
   const nodes = props.frameHierarchy && value.nodes.length > 150
     ? seedGroupedMapLayout(value.nodes, frameNodes.value)
-    : await layoutWithElk(elk, value.nodes, value.edges, props.notation ? 132 : 90);
+    : await layoutWithElk(elk, value.nodes, value.edges, props.notation ? 132 : 54);
+  // Domain dependencies point to suppliers. Show suppliers on the left without reversing edges.
+  if (props.template === 'domain' && !props.notation && nodes.length) {
+    const right = Math.max(...nodes.map(node => node.position.x));
+    for (const node of nodes) node.position.x = right - node.position.x;
+  }
   const { positions, exact, automatic } = readLayout();
   if (current) {
     drag = undefined;
+    cardDrag = undefined;
+    stopMotion();
     const saved = positions ?? (automatic ? undefined : sharedPositions.value);
     if (saved && (exact || !positions)) {
       placed.value = restoreMapPositions(arrange(nodes, true), saved, frameNodes.value, externalNodes.value);
@@ -527,6 +643,7 @@ watch([graph, resetVersion, storageKey, sharedPositions], async ([value], _, onC
     if (current) restoreViewport();
   }
 }, { immediate: true });
+const toolbarSize = inject('mapsToolbarSize', 'xs' as 'xs' | 'sm');
 </script>
 
 <template>
@@ -534,44 +651,43 @@ watch([graph, resetVersion, storageKey, sharedPositions], async ([value], _, onC
     :class="fullscreen ? 'fixed inset-0 z-[60] flex flex-col bg-default p-3' : undefined">
     <MapNotation :template="template" :visual-standard="notation ? standard : undefined" />
     <div v-if="projected" data-map-depth-target><slot name="navigation" /></div>
-    <MapGraphNavigation v-else :title="mapTitle" :trail="trail" :max-depth="scope.maxDepth" :depth="scope.level"
-      @enter="enter" @update:depth="depth = $event" />
+    <MapGraphNavigation v-else :title="mapTitle" :trail="trail" @enter="enter" />
     <div class="relative z-10 mb-3 flex flex-wrap items-center gap-2">
-      <UButton v-if="placed.length" size="xs" variant="ghost" @click="resetLayout">{{ t('mapGraph.reset') }}</UButton>
-      <UButton v-if="placed.length" size="xs" variant="ghost" @click="fitCards">{{ t('mapGraph.fit') }}</UButton>
+      <UButton v-if="placed.length" :size="toolbarSize" variant="ghost" @click="resetLayout">{{ t('mapGraph.reset') }}</UButton>
+      <UButton v-if="placed.length" :size="toolbarSize" variant="ghost" @click="fitCards">{{ t('mapGraph.fit') }}</UButton>
       <UPopover v-if="lineTypes.length" :portal="false">
-        <UButton size="xs" variant="ghost" icon="i-lucide-list-filter">{{ t('mapGraph.links') }}</UButton>
+        <UButton :size="toolbarSize" variant="ghost" icon="i-lucide-list-filter">{{ t('mapGraph.links') }}</UButton>
         <template #content>
           <div class="grid max-h-72 min-w-44 gap-3 overflow-auto p-3">
             <fieldset class="space-y-1">
               <legend class="mb-1 text-xs font-medium text-muted">{{ t('mapGraph.linkLevels') }}</legend>
               <UCheckbox v-for="level in lineLevels" :key="level" :model-value="!hiddenLevels.includes(level)"
-                :label="t('mapGraph.currentLevel', { n: level })" size="xs"
+                :label="t('mapGraph.currentLevel', { n: level })" :size="toolbarSize"
                 @update:model-value="hiddenLevels = toggleFilter(hiddenLevels, level, $event === true)" />
             </fieldset>
             <fieldset class="space-y-1">
               <legend class="mb-1 text-xs font-medium text-muted">{{ t('mapGraph.linkTypes') }}</legend>
               <UCheckbox v-for="type in lineTypes" :key="type" :model-value="!hiddenTypes.includes(type)"
-                :label="lineTypeTitle(type)" size="xs"
+                :label="lineTypeTitle(type)" :size="toolbarSize"
                 @update:model-value="hiddenTypes = toggleFilter(hiddenTypes, type, $event === true)" />
             </fieldset>
           </div>
         </template>
       </UPopover>
-      <UButton v-if="placed.length" size="xs" variant="ghost" icon="i-lucide-download" @click="downloadSvg">{{ t('mapGraph.svg') }}</UButton>
-      <UButton v-if="reviewLayout && selectArea && placed.length && renderedStorageKey === storageKey" size="xs" variant="soft"
+      <UButton v-if="placed.length" :size="toolbarSize" variant="ghost" icon="i-lucide-download" @click="downloadSvg">{{ t('mapGraph.svg') }}</UButton>
+      <UButton v-if="reviewLayout && selectArea && placed.length && renderedStorageKey === storageKey" :size="toolbarSize" variant="soft"
         @click="emit('proposeLayout', Object.fromEntries(placed.map(({ id, position }) => [id, position])))">Предложить раскладку</UButton>
-      <UButton v-if="placed.length" size="xs" variant="ghost" :icon="fullscreen ? 'i-lucide-minimize' : 'i-lucide-maximize'"
+      <UButton v-if="placed.length" :size="toolbarSize" variant="ghost" :icon="fullscreen ? 'i-lucide-minimize' : 'i-lucide-maximize'"
         :aria-pressed="fullscreen" @click="toggleFullscreen">{{ t(fullscreen ? 't83.m2.fs.exit' : 't83.m2.fs.enter') }}</UButton>
       <span v-if="orphanCount" class="text-xs text-warning">{{ t('mapGraph.orphans', { n: orphanCount }) }}</span>
       <UPopover v-if="projectId && !reviewLayout" :portal="false">
-        <UButton size="xs" variant="ghost" icon="i-lucide-history">{{ t('mapGraph.history') }}</UButton>
+        <UButton :size="toolbarSize" variant="ghost" icon="i-lucide-history">{{ t('mapGraph.history') }}</UButton>
         <template #content>
           <div class="w-72 space-y-2 p-3">
-            <UButton v-if="!reviewLayout && shared?.canPublish" size="xs" :loading="publishing"
+            <UButton v-if="!reviewLayout && shared?.canPublish" :size="toolbarSize" :loading="publishing"
               :disabled="sharedPending || !placed.length || renderedStorageKey !== storageKey" @click="publishLayout">{{ t('mapGraph.publishLayout') }}</UButton>
             <p v-if="presentationIssue" role="status" class="text-xs text-warning">{{ t('mapGraph.presentation.' + presentationIssue) }}</p>
-            <UButton v-if="presentationIssue === 'load'" size="xs" variant="ghost" @click="load">{{ t('mapGraph.retryHistory') }}</UButton>
+            <UButton v-if="presentationIssue === 'load'" :size="toolbarSize" variant="ghost" @click="load">{{ t('mapGraph.retryHistory') }}</UButton>
             <p v-else-if="shared && !shared.history.length" class="text-xs text-muted">{{ t('mapGraph.historyEmpty') }}</p>
             <ol v-else class="max-h-64 space-y-2 overflow-auto text-sm">
               <li v-for="(entry, index) in shared?.history" :key="index" class="border-b border-default pb-1">
@@ -620,16 +736,20 @@ watch([graph, resetVersion, storageKey, sharedPositions], async ([value], _, onC
         @edge-mouse-enter="hoveredEdge = $event.edge.id" @edge-mouse-leave="hoveredEdge = ''"
 
         @pane-click="dismissInspector(); emit('clear')"
-        @node-drag-stop="savePosition($event.node)"
+        @node-drag-start="startCardDrag" @node-drag="moveCards($event.nodes)"
+        @node-drag-stop="moveCards($event.nodes, true)" @pointercancel.capture="cancelCardDrag"
         :delete-key-code="null" :min-zoom="0.1" @nodes-initialized="restoreViewport"
         @wheel.capture="manualZoom = true" @click.capture="($event.target as Element).closest('.vue-flow__controls') && (manualZoom = true)"
         @viewport-change-end="saveLayout({ ...readLayout(), manualZoom, viewport: $event })"
       >
         <template #zoom-pane>
-          <div v-for="frame in frames" :key="frame.id" class="nodrag nopan pointer-events-auto absolute -z-10 cursor-grab touch-none overflow-hidden rounded-lg border border-primary/50 px-2 text-xs text-primary active:cursor-grabbing"
+          <div v-for="frame in frames" :key="frame.id" class="nodrag nopan pointer-events-auto absolute -z-10 cursor-grab touch-none rounded-lg border border-accented px-2 text-xs text-highlighted active:cursor-grabbing"
             @pointerdown.stop="startFrameDrag($event, frame.id)" @pointermove="moveFrameDrag"
             @pointerup.stop="endFrameDrag" @pointercancel="endFrameDrag" @lostpointercapture="endFrameDrag"
             :style="{ left: frame.left + 'px', top: frame.top + 'px', width: (frame.right - frame.left) + 'px', height: (frame.bottom - frame.top) + 'px' }">
+            <span v-for="(port, i) of visiblePorts.get(frameKeys.get(frame.id)!)" :key="i" aria-hidden="true"
+              class="pointer-events-none absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-current bg-default"
+              :style="{ top: (port.top - 1) + 'px', left: (port.left - 1) + 'px' }" />
             <div class="flex items-center justify-between gap-1">
               <button v-if="!projected" type="button" class="min-w-0 truncate text-left"
                 :title="frame.title" @click.stop="(!suppressFrameClick || $event.detail === 0) && pickNode(frame.id)"
@@ -658,7 +778,8 @@ watch([graph, resetVersion, storageKey, sharedPositions], async ([value], _, onC
             role="button" tabindex="0" :aria-label="data.title" @dblclick.stop="canOpenNode(id) && !selectArea && openNode(id)"
             :class="{ 'cursor-zoom-in': canOpenNode(id), 'cursor-pointer': !canOpenNode(id), 'pt-5': shapes.get(data.kind) === 'person', 'opacity-60': scope.outside.has(id) || props.indicators?.[id]?.muted }"
             @keydown.enter.self.stop.prevent="activateNode(id)" @keydown.space.self.stop.prevent="activateNode(id)">
-            <svg viewBox="0 0 100 60" preserveAspectRatio="none" aria-hidden="true" class="pointer-events-none absolute inset-0 -z-10 size-full overflow-visible">
+            <svg viewBox="0 0 100 60" preserveAspectRatio="none" aria-hidden="true" class="pointer-events-none absolute inset-0 -z-10 size-full overflow-visible"
+              :style="expanded.has(id) && (shapes.get(data.kind) ?? 'rounded') === 'rounded' ? { height: (84 + CARD_EXTRA) + 'px' } : undefined">
               <path :d="MAP_SHAPES[shapes.get(data.kind) ?? 'rounded']" :fill="'color-mix(in srgb, ' + data.color + ' 9%, var(--ui-bg))'" :stroke="data.color" :stroke-width="selectedNode === id ? 4 : 2" vector-effect="non-scaling-stroke" />
             </svg>
             <div class="pointer-events-none absolute flex min-w-0 items-center gap-2" :style="textBox(data.kind)">
@@ -676,15 +797,19 @@ watch([graph, resetVersion, storageKey, sharedPositions], async ([value], _, onC
               :aria-expanded="expanded.has(id)" :aria-label="'Описание · ' + data.title" @click.stop="toggleCard(id)" @dblclick.stop>
               <UIcon :name="expanded.has(id) ? 'i-lucide-chevron-up' : 'i-lucide-chevron-right'" class="block size-5" />
             </button>
-            <div v-if="expanded.has(id)" class="absolute inset-x-0 top-full flex flex-col justify-between rounded-b-xl border bg-default p-2 text-sm shadow-sm"
-              :style="{ height: CARD_EXTRA + 'px', borderColor: data.color }">
+            <div v-if="expanded.has(id)" class="absolute inset-x-0 top-full flex flex-col justify-between rounded-b-xl p-2 text-sm"
+              :class="(shapes.get(data.kind) ?? 'rounded') === 'rounded' ? 'mx-2 border-t border-default' : 'border bg-default'"
+              :style="{ height: CARD_EXTRA + 'px' }">
               <p class="line-clamp-3 break-words">{{ data.summary || t('mapGraph.noSummary') }}</p>
               <button v-if="canOpenNode(id) && id !== open && !selectArea" type="button" class="nodrag rounded border py-1 font-semibold" @click.stop="openNode(id)" @dblclick.stop>{{ t('mapGraph.open') }}</button>
             </div>
-            <Handle id="in" type="target" :position="Position.Left" />
-            <Handle id="out" type="source" :position="Position.Right" />
-            <Handle id="out-left" type="source" :position="Position.Left" />
-            <Handle id="in-right" type="target" :position="Position.Right" />
+            <span v-for="(port, i) of visiblePorts.get(id)" :key="i" aria-hidden="true"
+              class="pointer-events-none absolute size-2 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 bg-default"
+              :style="{ top: port.top + 'px', left: port.left + 'px', borderColor: data.color }" />
+            <Handle id="in" type="target" :position="Position.Left" class="opacity-0" />
+            <Handle id="out" type="source" :position="Position.Right" class="opacity-0" />
+            <Handle id="out-left" type="source" :position="Position.Left" class="opacity-0" />
+            <Handle id="in-right" type="target" :position="Position.Right" class="opacity-0" />
           </div>
         </template>
         <Controls :show-interactive="false" />

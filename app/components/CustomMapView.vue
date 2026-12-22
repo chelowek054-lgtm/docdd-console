@@ -21,7 +21,7 @@ import {
   type RelationMarks,
   type RelationType
 } from '~~/server/lib/functional';
-import { ancestors, depthOf } from '~~/server/lib/hierarchy';
+import { ancestors } from '~~/server/lib/hierarchy';
 import { slugify } from '~~/server/lib/scaffold';
 import type { CustomNodeView, CustomRelationView } from '~~/server/lib/custom-maps';
 import type { CustomMapDefinition } from '~~/server/lib/types';
@@ -71,12 +71,6 @@ const group = computed(() => {
   const id = String(route.query['cgroup'] ?? '');
   return tree.value.some((node) => node.id === id) ? id : null;
 });
-const opened = computed(() => !!group.value && String(route.query['copen'] ?? '') === group.value);
-/** Сколько уровней показывать ниже точки обзора; «все» и пусто — без предела. */
-const levels = computed(() => {
-  const wanted = String(route.query['cdepth'] ?? '');
-  return /^[1-9]$/.test(wanted) ? Number(wanted) : Number.POSITIVE_INFINITY;
-});
 
 // Фильтры только читают: сужают картину, ничего не записывая (как у стратегической карты).
 const UNRATED = 'unrated';
@@ -117,11 +111,6 @@ const kept = computed<Set<string>>(() => {
       for (const up of ancestors(node.id, all)) hit.add(up);
     }
     ids = ids.filter((id) => hit.has(id));
-  }
-  // «Раскрыть на месте» оставляет соседей; простой выбор группы сужает картину до её поддерева.
-  if (group.value && !opened.value) {
-    const root = group.value;
-    ids = ids.filter((id) => id === root || ancestors(id, all).includes(root));
   }
   return new Set(ids);
 });
@@ -169,11 +158,15 @@ const styledRelations = computed(() =>
   shownRelations.value.map((edge) => ({ ...edge, type: (styleOf.value.get(edge.type) ?? edge.type) as RelationType }))
 );
 const groups = computed(() => groupLevel(shownNodes.value, styledRelations.value).groups);
-/** Открытая группа графа — только узел верхнего уровня: так её понимают призраки и уровень `group`. */
-const topGroup = computed(() => (group.value && !tree.value.find((node) => node.id === group.value)?.parent ? group.value : null));
+// Treat the current group as a local root, keeping external neighbours for ghost links.
+const graphNodes = computed(() => shownNodes.value.map(node => {
+  if (node.id !== group.value) return node;
+  const root = { ...node };
+  delete root.parent;
+  return root;
+}));
 const level = computed<'groups' | 'group' | 'all'>(() => {
-  if (topGroup.value && !opened.value) return 'group';
-  if (group.value) return 'all';
+  if (group.value) return 'group';
   const wanted = String(route.query['cview'] ?? '');
   if (wanted === 'all' || groups.value.length < 2) return 'all';
   if (wanted === 'groups') return 'groups';
@@ -195,22 +188,17 @@ const styleCounts = computed(() => {
   return counts;
 });
 /** Глубина графа от верхних узлов: у выбранной группы её дети — первый уровень. */
-const maxDepth = computed(() => {
-  const inGroup = !!group.value && !opened.value;
-  // Открытая группа без выбранной глубины — как обзор: её подпункты, подгруппы свёрнуты со счётом (ADR-0027, п. 5).
-  if (!Number.isFinite(levels.value)) return inGroup && route.query['cdepth'] !== 'all' ? 2 : undefined;
-  return inGroup ? levels.value + 1 : levels.value;
-});
+const maxDepth = computed(() => group.value ? 2 : 1);
 const selection = ref<MapSelection | null>(null);
 const focus = ref<string | null>(null);
 const impactOn = ref(false);
 const graph = computed(() => functionalMermaid(
-  { functional: { capabilities: shownNodes.value, relations: styledRelations.value } } as Parameters<typeof functionalMermaid>[0],
+  { functional: { capabilities: graphNodes.value, relations: styledRelations.value } } as Parameters<typeof functionalMermaid>[0],
   null,
   {
     mode: mode.value,
     level: level.value,
-    group: level.value === 'group' ? topGroup.value : null,
+    group: group.value,
     hiddenKinds: new Set(graphHiddenKinds.value),
     plan: { priority: planPriority.value, horizon: planHorizon.value },
     onlyRisks: onlyRisks.value,
@@ -272,7 +260,6 @@ function idOf(title: string): string {
 }
 
 const treeRelations = computed(() => withRelationMarks(props.relations, relationMarks.value));
-const depthOfGroup = computed(() => (group.value ? depthOf(group.value, tree.value) : -1));
 </script>
 
 <template>
@@ -381,7 +368,7 @@ const depthOfGroup = computed(() => (group.value ? depthOf(group.value, tree.val
           v-model:horizon="planHorizon"
           v-model:only-risks="onlyRisks"
           :level="level"
-          :can-switch="groups.length >= 2 && depthOfGroup < 1"
+          :can-switch="false"
           :group-title="groupTitle"
           :has-coverage="false"
           :kind-counts="styleCounts"

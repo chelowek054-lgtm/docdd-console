@@ -78,28 +78,28 @@ async function submit() {
       <MapsV2Facts v-if="item.owner" :item="item.owner" :fields="item.owner.fields" scope="узел" />
     </template>
   </section>
-  <details v-if="editor?.options().length" :key="at" class="mt-3 text-sm">
-    <summary class="cursor-pointer font-medium">Добавить переход</summary>
+  <details v-if="editor?.options().length" :key="at" class="text-sm">
+    <summary class="map-summary">Добавить переход</summary>
     <form class="mt-3 grid gap-2 rounded-lg border border-default p-3" @submit.prevent="submit">
-      <UInput v-model.trim="label" required maxlength="160" placeholder="Зачем переходить" aria-label="Подпись перехода" />
-      <select v-model="kind" class="rounded border border-default bg-default p-2" aria-label="Тип цели" @change="target = ''">
+      <UInput :size="mapControlSize" v-model.trim="label" required maxlength="160" placeholder="Зачем переходить" aria-label="Подпись перехода" />
+      <select v-model="kind" class="rounded-md border border-default bg-default px-2 py-1 text-xs" aria-label="Тип цели" @change="target = ''">
         <option value="map">Карта</option><option value="node">Узел</option>
         <option v-if="at.startsWith('node:')" value="shared">Общее определение</option><option value="edge">Связь</option><option value="record">Документ</option>
       </select>
       <template v-if="kind !== 'record'">
-        <select v-model="map" required class="min-w-0 rounded border border-default bg-default p-2" aria-label="Целевая карта">
+        <select v-model="map" required class="min-w-0 rounded-md border border-default bg-default px-2 py-1 text-xs" aria-label="Целевая карта">
           <option value="" disabled>Выберите карту</option>
           <option v-for="item in editor.options()" :key="item.id" :value="item.id">{{ item.title }}</option>
         </select>
-        <UInput v-model.number="version" type="number" min="1" placeholder="Версия · по умолчанию текущая" aria-label="Закрепить версию" />
+        <UInput :size="mapControlSize" v-model.number="version" type="number" min="1" placeholder="Версия · по умолчанию текущая" aria-label="Закрепить версию" />
       </template>
-      <select v-if="kind === 'shared'" v-model="target" required aria-label="Исходное понятие" class="min-w-0 rounded border border-default bg-default p-2">
+      <select v-if="kind === 'shared'" v-model="target" required aria-label="Исходное понятие" class="min-w-0 rounded-md border border-default bg-default px-2 py-1 text-xs">
         <option value="" disabled>Выберите исходное понятие</option>
         <option v-for="node in candidates" :key="node.id" :value="node.id">{{ node.title }} · {{ node.id }}</option>
       </select>
-      <UInput v-else-if="kind !== 'map'"  v-model.trim="target" required :placeholder="kind === 'record' ? 'D-0016' : 'ID элемента'" aria-label="ID цели" />
-      <UInput v-if="editor.reviewerRequired()" v-model.trim="reviewer" required placeholder="Логин проверяющего" aria-label="Проверяющий" />
-      <UButton type="submit" :loading="busy">{{ editor.reviewerRequired() ? 'На проверку' : 'Опубликовать' }}</UButton>
+      <UInput :size="mapControlSize" v-else-if="kind !== 'map'"  v-model.trim="target" required :placeholder="kind === 'record' ? 'D-0016' : 'ID элемента'" aria-label="ID цели" />
+      <UInput :size="mapControlSize" v-if="editor.reviewerRequired()" v-model.trim="reviewer" required placeholder="Логин проверяющего" aria-label="Проверяющий" />
+      <UButton v-bind="mapButtonProps" type="submit" :loading="busy">{{ editor.reviewerRequired() ? 'На проверку' : 'Опубликовать' }}</UButton>
       <p role="status">{{ message }}</p>
     </form>
   </details>
